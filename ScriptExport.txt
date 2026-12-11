@@ -1,0 +1,3334 @@
+
+
+========================================
+
+PATH: ReplicatedStorage.Shared.Modules.ClassConfig
+
+TYPE: ModuleScript
+
+========================================
+
+local ClassConfig = {}
+
+local classes = {
+	Scout = {
+		Name = "Scout",
+		DisplayName = "Scout",
+		MaxHP = 100,
+		SpeedBonus = 0.0,
+		JumpBonus = 0.0,
+		Cost = 0,
+		Abilities = {
+			Primary = {
+				Name = "Dash",
+				Type = "Dash",
+				Key = Enum.KeyCode.E,
+				Cooldown = 3.0,
+				DashMultiplier = 3.32,
+				DashDuration = 0.35,
+			},
+		},
+	},
+
+	Runner = {
+		Name = "Runner",
+		DisplayName = "Runner",
+		MaxHP = 90,
+		SpeedBonus = 0.20,
+		JumpBonus = 0.15,
+		Cost = 100,
+		Abilities = {
+			Primary = {
+				Name = "Slide",
+				Type = "Slide",
+				Key = Enum.KeyCode.E,
+				Cooldown = 4.0,
+				MaxDuration = 1.8,
+				SlideSpeedMultiplier = 1.82,
+			},
+		},
+	},
+
+	Grappler = {
+		Name = "Grappler",
+		DisplayName = "Grappler",
+		MaxHP = 70,
+		SpeedBonus = -0.05,
+		JumpBonus = 0.05,
+		Cost = 150,
+		Abilities = {
+			Primary = {
+				Name = "Grapple",
+				Type = "Grapple",
+				Key = Enum.KeyCode.E,
+				Cooldown = 1.0,
+				MaxDistance = 150,
+				MaxDuration = 15.0,
+			},
+		},
+	},
+
+	Gambler = {
+		Name = "Gambler",
+		DisplayName = "Gambler",
+		MaxHP = 75,
+		SpeedBonus = 0.0,
+		JumpBonus = 0.0,
+		Cost = 200,
+		Abilities = {
+			Primary = {
+				Name = "Enhanced Dash",
+				Type = "EnhancedDash",
+				Key = Enum.KeyCode.E,
+				Cooldown = 3.0,
+				DashMultiplier = 3.78,
+				DashDuration = 0.36,
+			},
+			Secondary = {
+				Name = "Coin Flip",
+				Type = "CoinFlip",
+				Key = Enum.KeyCode.Q,
+				Cooldown = 8.0,
+				WinChance = 0.50,
+				BonusStep = 0.05,
+			},
+		},
+	},
+}
+
+for k, data in pairs(classes) do
+	if data.Abilities then
+		if data.Abilities.Primary then
+			table.insert(data.Abilities, data.Abilities.Primary)
+		end
+		if data.Abilities.Secondary then
+			table.insert(data.Abilities, data.Abilities.Secondary)
+		end
+	end
+	ClassConfig[k] = data
+end
+
+ClassConfig.Classes = classes
+
+function ClassConfig.GetClass(className)
+	return classes[className] or classes.Scout
+end
+
+return ClassConfig
+
+
+
+========================================
+
+PATH: ReplicatedStorage.Shared.Modules.StatsCalculator
+
+TYPE: ModuleScript
+
+========================================
+
+local ClassConfig = require(script.Parent:WaitForChild("ClassConfig"))
+
+local StatsCalculator = {}
+
+StatsCalculator.BASE_WALK_SPEED = 16
+StatsCalculator.BASE_RUN_SPEED = 24
+StatsCalculator.BASE_JUMP_POWER = 50
+StatsCalculator.BASE_MAX_HP = 100
+
+function StatsCalculator.GetClassName(player)
+	if not player then return "Scout" end
+	return player:GetAttribute("SelectedClass")
+		or player:GetAttribute("Class")
+		or "Scout"
+end
+
+function StatsCalculator.GetSpeedMultiplier(player)
+	local className = StatsCalculator.GetClassName(player)
+	local classData = ClassConfig.GetClass(className)
+	local classBonus = (classData and classData.SpeedBonus) or 0
+
+	local speedBuffStacks = (player and player:GetAttribute("SpeedBoosterStacks")) or 0
+	local buffBonus = math.clamp(speedBuffStacks, 0, 8) * 0.10
+
+	local gamblerBonus = (player and player:GetAttribute("GamblerSpeedModifier")) or 0
+	local rushMultiplier = (player and player:GetAttribute("RushOrbActive")) and 2.0 or 1.0
+
+	return math.max(0.25, (1.0 + classBonus + buffBonus + gamblerBonus) * rushMultiplier)
+end
+
+function StatsCalculator.GetJumpMultiplier(player)
+	local className = StatsCalculator.GetClassName(player)
+	local classData = ClassConfig.GetClass(className)
+	local classBonus = (classData and classData.JumpBonus) or 0
+
+	local jumpBuffStacks = (player and player:GetAttribute("JumpBoosterStacks")) or 0
+	local buffBonus = math.clamp(jumpBuffStacks, 0, 3) * 0.10
+
+	return math.max(0.5, 1.0 + classBonus + buffBonus)
+end
+
+function StatsCalculator.GetWalkSpeed(player)
+	return StatsCalculator.BASE_WALK_SPEED * StatsCalculator.GetSpeedMultiplier(player)
+end
+
+function StatsCalculator.GetRunSpeed(player)
+	return StatsCalculator.BASE_RUN_SPEED * StatsCalculator.GetSpeedMultiplier(player)
+end
+
+function StatsCalculator.CalculateWalkSpeed(player, isRunning)
+	if isRunning == nil then
+		isRunning = player and player:GetAttribute("IsRunning") == true
+	end
+	if isRunning then
+		return StatsCalculator.GetRunSpeed(player)
+	else
+		return StatsCalculator.GetWalkSpeed(player)
+	end
+end
+
+function StatsCalculator.GetJumpPower(player)
+	return StatsCalculator.BASE_JUMP_POWER * StatsCalculator.GetJumpMultiplier(player)
+end
+
+function StatsCalculator.GetMaxHP(player)
+	local className = StatsCalculator.GetClassName(player)
+	local classData = ClassConfig.GetClass(className)
+	return (classData and classData.MaxHP) or StatsCalculator.BASE_MAX_HP
+end
+
+function StatsCalculator.GetMaxJumps(player)
+	if not player then return 1 end
+	if player:GetAttribute("TripleJumpUnlocked") then
+		return 3
+	elseif player:GetAttribute("DoubleJumpUnlocked") then
+		return 2
+	end
+	return 1
+end
+
+function StatsCalculator.ApplyToHumanoid(player, humanoid, resetHealth)
+	if not player or not humanoid then return end
+	local maxHP = StatsCalculator.GetMaxHP(player)
+	humanoid.MaxHealth = maxHP
+	if resetHealth then
+		humanoid.Health = maxHP
+	else
+		humanoid.Health = math.min(humanoid.Health, maxHP)
+	end
+
+	local isRunning = player:GetAttribute("IsRunning") == true
+	humanoid.WalkSpeed = StatsCalculator.CalculateWalkSpeed(player, isRunning)
+	humanoid.UseJumpPower = true
+	humanoid.JumpPower = StatsCalculator.GetJumpPower(player)
+end
+
+return StatsCalculator
+
+
+
+========================================
+
+PATH: ServerScriptService.Server.Services.AbilityService
+
+TYPE: Script
+
+========================================
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Modules = Shared:WaitForChild("Modules")
+local Remotes = Shared:WaitForChild("Remotes")
+
+local ClassConfig = require(Modules:WaitForChild("ClassConfig"))
+local StatsCalculator = require(Modules:WaitForChild("StatsCalculator"))
+
+local UseAbilityRemote = Remotes:WaitForChild("UseAbilityRemote")
+local AbilityFXRemote = Remotes:WaitForChild("AbilityFXRemote")
+
+local MIN_GAMBLER_MOD = -0.50
+local MAX_GAMBLER_MOD = 0.60
+local COIN_FLIP_AIR_TIME = 0.85
+
+local lastUseTimes = {}
+
+local function applyStatsToHumanoid(player)
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if hum and hum.Health > 0 then
+		StatsCalculator.ApplyToHumanoid(player, hum, false)
+	end
+end
+
+local function isOnCooldown(player, slotKey, cooldownDuration)
+	local now = os.clock()
+	local userCache = lastUseTimes[player]
+	if not userCache then
+		userCache = {}
+		lastUseTimes[player] = userCache
+	end
+
+	local lastTime = userCache[slotKey]
+	if lastTime and (now - lastTime) < math.max(0, cooldownDuration - 0.15) then
+		return true
+	end
+
+	userCache[slotKey] = now
+	return false
+end
+
+Players.PlayerRemoving:Connect(function(player)
+	lastUseTimes[player] = nil
+end)
+
+UseAbilityRemote.OnServerEvent:Connect(function(player, slot)
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not hum or hum.Health <= 0 then return end
+
+	local className = StatsCalculator.GetClassName(player)
+	local cfg = ClassConfig.GetClass(className)
+	if not cfg or not cfg.Abilities then return end
+
+	local abilityCfg = cfg.Abilities[slot]
+	if not abilityCfg then return end
+
+	local aType = abilityCfg.Type
+	local cd = abilityCfg.Cooldown or 1.0
+	if isOnCooldown(player, aType, cd) then
+		return
+	end
+
+	if aType == "CoinFlip" then
+		local winChance = abilityCfg.WinChance or 0.50
+		local step = abilityCfg.BonusStep or 0.05
+		local won = math.random() <= winChance
+
+		AbilityFXRemote:FireAllClients(player, "CoinFlipStart", {
+			AirTime = COIN_FLIP_AIR_TIME,
+		})
+
+		task.delay(COIN_FLIP_AIR_TIME, function()
+			if not player or not player.Parent then return end
+
+			local prevMod = player:GetAttribute("GamblerSpeedModifier") or 0
+			local rawMod = won and (prevMod + step) or (prevMod - step)
+			local clampedMod = math.clamp(math.floor(rawMod * 100 + 0.5) / 100, MIN_GAMBLER_MOD, MAX_GAMBLER_MOD)
+			local actualDelta = math.floor((clampedMod - prevMod) * 100 + 0.5)
+
+			player:SetAttribute("GamblerSpeedModifier", clampedMod)
+			applyStatsToHumanoid(player)
+
+			AbilityFXRemote:FireAllClients(player, "CoinFlipResult", {
+				Won = won,
+				DeltaPercent = actualDelta,
+				TotalPercent = math.floor(clampedMod * 100 + 0.5),
+				AtLimit = (actualDelta == 0),
+			})
+		end)
+	else
+		AbilityFXRemote:FireAllClients(player, aType)
+	end
+end)
+
+
+
+========================================
+
+PATH: ServerScriptService.Server.Services.PlayerStatsService
+
+TYPE: Script
+
+========================================
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Modules = Shared:WaitForChild("Modules")
+local Remotes = Shared:WaitForChild("Remotes")
+
+local ClassConfig = require(Modules:WaitForChild("ClassConfig"))
+local StatsCalculator = require(Modules:WaitForChild("StatsCalculator"))
+
+local ToggleRunRemote = Remotes:WaitForChild("ToggleRunRemote")
+local DebugSwitchClassRemote = Remotes:WaitForChild("DebugSwitchClassRemote")
+
+local function refreshStats(player, resetHealth)
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if hum then
+		StatsCalculator.ApplyToHumanoid(player, hum, resetHealth)
+	end
+end
+
+local function setupPlayer(player)
+	if player:GetAttribute("SelectedClass") == nil then
+		player:SetAttribute("SelectedClass", "Scout")
+	end
+	player:SetAttribute("Class", player:GetAttribute("SelectedClass"))
+	player:SetAttribute("IsRunning", false)
+	player:SetAttribute("SpeedBoosterStacks", 0)
+	player:SetAttribute("JumpBoosterStacks", 0)
+	player:SetAttribute("GamblerSpeedModifier", 0)
+
+	player.CharacterAdded:Connect(function(char)
+		local hum = char:WaitForChild("Humanoid", 10)
+		if hum then
+			task.wait()
+			StatsCalculator.ApplyToHumanoid(player, hum, true)
+		end
+	end)
+
+	player.AttributeChanged:Connect(function(attrName)
+		if attrName == "SelectedClass" or attrName == "Class" then
+			return
+		end
+		refreshStats(player, false)
+	end)
+
+	if player.Character then
+		refreshStats(player, true)
+	end
+end
+
+ToggleRunRemote.OnServerEvent:Connect(function(player, isRunning)
+	player:SetAttribute("IsRunning", isRunning == true)
+	refreshStats(player, false)
+end)
+
+DebugSwitchClassRemote.OnServerEvent:Connect(function(player, newClass)
+	if type(newClass) ~= "string" then return end
+	if not ClassConfig.Classes[newClass] then return end
+
+	player:SetAttribute("SelectedClass", newClass)
+	player:SetAttribute("Class", newClass)
+	player:SetAttribute("GamblerSpeedModifier", 0)
+	refreshStats(player, true)
+end)
+
+for _, p in ipairs(Players:GetPlayers()) do
+	task.spawn(setupPlayer, p)
+end
+Players.PlayerAdded:Connect(setupPlayer)
+
+
+
+========================================
+
+PATH: StarterPlayer.StarterPlayerScripts.Client.Abilities.AbilityFX
+
+TYPE: ModuleScript
+
+========================================
+
+local Debris = game:GetService("Debris")
+local TweenService = game:GetService("TweenService")
+
+local AbilityFX = {}
+
+local function spawnThinAirStream(part, offset0, offset1, lifetime, startTrans)
+	if not part or not part.Parent then return end
+
+	local a0 = Instance.new("Attachment")
+	a0.Position = offset0
+	a0.Parent = part
+
+	local a1 = Instance.new("Attachment")
+	a1.Position = offset1
+	a1.Parent = part
+
+	local trail = Instance.new("Trail")
+	trail.Attachment0 = a0
+	trail.Attachment1 = a1
+	trail.Lifetime = lifetime or 0.15
+	trail.MinLength = 0.04
+	trail.FaceCamera = true
+	trail.LightEmission = 0.12
+	trail.Color = ColorSequence.new(Color3.fromRGB(245, 248, 255))
+	trail.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, startTrans or 0.56),
+		NumberSequenceKeypoint.new(1, 1.0),
+	})
+	trail.WidthScale = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 1.0),
+		NumberSequenceKeypoint.new(1, 0.0),
+	})
+	trail.Parent = part
+
+	Debris:AddItem(trail, (lifetime or 0.15) + 0.35)
+	Debris:AddItem(a0, (lifetime or 0.15) + 0.35)
+	Debris:AddItem(a1, (lifetime or 0.15) + 0.35)
+end
+
+function AbilityFX.PlayDashFX(character, isEnhanced)
+	if not character then return end
+	local torso = character:FindFirstChild("Torso") or character:FindFirstChild("HumanoidRootPart")
+	if not torso then return end
+
+	local lt = isEnhanced and 0.16 or 0.14
+	local tr = isEnhanced and 0.52 or 0.60
+	spawnThinAirStream(torso, Vector3.new(-0.85, 0.4, 0), Vector3.new(-0.85, 0.28, 0), lt, tr)
+	spawnThinAirStream(torso, Vector3.new(0.85, 0.4, 0), Vector3.new(0.85, 0.28, 0), lt, tr)
+end
+
+function AbilityFX.PlaySlideFX(character)
+	if not character then return end
+	local leftLeg = character:FindFirstChild("Left Leg")
+	local rightLeg = character:FindFirstChild("Right Leg")
+	if leftLeg then
+		spawnThinAirStream(leftLeg, Vector3.new(-0.05, -0.85, 0), Vector3.new(0.05, -0.85, 0), 0.15, 0.62)
+	end
+	if rightLeg then
+		spawnThinAirStream(rightLeg, Vector3.new(-0.05, -0.85, 0), Vector3.new(0.05, -0.85, 0), 0.15, 0.62)
+	end
+end
+
+function AbilityFX.PlayCoinFlipFX(character, payload)
+	if not character then return end
+	local head = character:FindFirstChild("Head") or character:FindFirstChild("HumanoidRootPart")
+	if not head then return end
+
+	local won = payload and payload.Won
+	local deltaPercent = payload and payload.DeltaPercent or (won and 5 or -5)
+	local totalPercent = payload and payload.TotalPercent or deltaPercent
+
+	local bg = Instance.new("BillboardGui")
+	bg.Name = "CoinFlipPopup"
+	bg.Size = UDim2.new(0, 160, 0, 44)
+	bg.StudsOffset = Vector3.new(0, 2.8, 0)
+	bg.AlwaysOnTop = true
+	bg.Parent = head
+
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.new(1, 0, 1, 0)
+	label.BackgroundTransparency = 1
+	label.Font = Enum.Font.GothamBlack
+	label.TextSize = 16
+	label.TextStrokeTransparency = 0.25
+	if won then
+		label.Text = string.format("WIN! +5%% SPD (%+d%%)", totalPercent)
+		label.TextColor3 = Color3.fromRGB(95, 245, 135)
+	else
+		label.Text = string.format("LOSE! -5%% SPD (%+d%%)", totalPercent)
+		label.TextColor3 = Color3.fromRGB(255, 95, 95)
+	end
+	label.Parent = bg
+
+	TweenService:Create(bg, TweenInfo.new(1.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		StudsOffset = Vector3.new(0, 4.6, 0),
+	}):Play()
+	TweenService:Create(label, TweenInfo.new(1.1, Enum.EasingStyle.Linear), {
+		TextTransparency = 1,
+		TextStrokeTransparency = 1,
+	}):Play()
+
+	Debris:AddItem(bg, 1.2)
+end
+
+return AbilityFX
+
+
+
+========================================
+
+PATH: StarterPlayer.StarterPlayerScripts.Client.Abilities.AbilityHUD
+
+TYPE: ModuleScript
+
+========================================
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local player = Players.LocalPlayer
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Modules = Shared:WaitForChild("Modules")
+local StatsCalculator = require(Modules:WaitForChild("StatsCalculator"))
+
+local AbilityHUD = {}
+
+local screenGui
+local classLabel
+local hpFill
+local hpText
+local slotCards = {}
+
+local function createAbilityCard(parent, slotName, defaultKey, order)
+	local card = Instance.new("Frame")
+	card.Name = slotName .. "Card"
+	card.Size = UDim2.new(0, 96, 0, 68)
+	card.BackgroundColor3 = Color3.fromRGB(18, 21, 28)
+	card.BackgroundTransparency = 0.12
+	card.BorderSizePixel = 0
+	card.ClipsDescendants = true
+	card.LayoutOrder = order
+	card.Parent = parent
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 9)
+	corner.Parent = card
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = Color3.fromRGB(75, 85, 110)
+	stroke.Thickness = 1.4
+	stroke.Parent = card
+
+	-- Верхняя строка: Клавиша [E] слева
+	local keyBadge = Instance.new("TextLabel")
+	keyBadge.Name = "KeyBind"
+	keyBadge.Size = UDim2.new(0, 26, 0, 20)
+	keyBadge.Position = UDim2.new(0, 6, 0, 6)
+	keyBadge.BackgroundColor3 = Color3.fromRGB(36, 42, 56)
+	keyBadge.BorderSizePixel = 0
+	keyBadge.Font = Enum.Font.GothamBlack
+	keyBadge.TextSize = 12
+	keyBadge.TextColor3 = Color3.fromRGB(245, 248, 255)
+	keyBadge.Text = defaultKey
+	keyBadge.ZIndex = 4
+	keyBadge.Parent = card
+
+	local badgeCorner = Instance.new("UICorner")
+	badgeCorner.CornerRadius = UDim.new(0, 5)
+	badgeCorner.Parent = keyBadge
+
+	-- Название способности справа от клавиши (никогда не перекрывается)
+	local nameLabel = Instance.new("TextLabel")
+	nameLabel.Name = "AbilityName"
+	nameLabel.Size = UDim2.new(1, -38, 0, 20)
+	nameLabel.Position = UDim2.new(0, 36, 0, 6)
+	nameLabel.BackgroundTransparency = 1
+	nameLabel.Font = Enum.Font.GothamBold
+	nameLabel.TextSize = 11
+	nameLabel.TextTruncate = Enum.TextTruncate.AtEnd
+	nameLabel.TextXAlignment = Enum.TextXAlignment.Left
+	nameLabel.TextColor3 = Color3.fromRGB(220, 228, 242)
+	nameLabel.Text = slotName
+	nameLabel.ZIndex = 4
+	nameLabel.Parent = card
+
+	-- Нижняя строка: Статус ("READY" или таймер КД "2.4s")
+	local statusLabel = Instance.new("TextLabel")
+	statusLabel.Name = "StatusText"
+	statusLabel.Size = UDim2.new(1, -12, 0, 22)
+	statusLabel.Position = UDim2.new(0, 6, 0, 32)
+	statusLabel.BackgroundTransparency = 1
+	statusLabel.Font = Enum.Font.GothamBlack
+	statusLabel.TextSize = 14
+	statusLabel.TextXAlignment = Enum.TextXAlignment.Left
+	statusLabel.TextColor3 = Color3.fromRGB(110, 230, 150)
+	statusLabel.Text = "READY"
+	statusLabel.ZIndex = 4
+	statusLabel.Parent = card
+
+	-- Полоска в самом низу карточки
+	local barBg = Instance.new("Frame")
+	barBg.Size = UDim2.new(1, 0, 0, 5)
+	barBg.Position = UDim2.new(0, 0, 1, -5)
+	barBg.BackgroundColor3 = Color3.fromRGB(30, 35, 46)
+	barBg.BorderSizePixel = 0
+	barBg.ZIndex = 4
+	barBg.Parent = card
+
+	local durBar = Instance.new("Frame")
+	durBar.Name = "DurationBar"
+	durBar.Size = UDim2.new(1, 0, 1, 0)
+	durBar.BackgroundColor3 = Color3.fromRGB(90, 225, 150)
+	durBar.BorderSizePixel = 0
+	durBar.ZIndex = 5
+	durBar.Parent = barBg
+
+	return {
+		Card = card,
+		Stroke = stroke,
+		Key = keyBadge,
+		Name = nameLabel,
+		Status = statusLabel,
+		DurBar = durBar,
+	}
+end
+
+function AbilityHUD.Init()
+	local playerGui = player:WaitForChild("PlayerGui")
+	local old = playerGui:FindFirstChild("GameplayAbilityHUD")
+	if old then old:Destroy() end
+
+	screenGui = Instance.new("ScreenGui")
+	screenGui.Name = "GameplayAbilityHUD"
+	screenGui.ResetOnSpawn = false
+	screenGui.IgnoreGuiInset = true
+	screenGui.Parent = playerGui
+
+	local container = Instance.new("Frame")
+	container.Name = "BottomLeftHUD"
+	container.Size = UDim2.new(0, 240, 0, 130)
+	container.Position = UDim2.new(0, 22, 1, -145)
+	container.BackgroundTransparency = 1
+	container.Parent = screenGui
+
+	local cardsFrame = Instance.new("Frame")
+	cardsFrame.Name = "AbilityCards"
+	cardsFrame.Size = UDim2.new(1, 0, 0, 70)
+	cardsFrame.Position = UDim2.new(0, 0, 0, 0)
+	cardsFrame.BackgroundTransparency = 1
+	cardsFrame.Parent = container
+
+	local list = Instance.new("UIListLayout")
+	list.FillDirection = Enum.FillDirection.Horizontal
+	list.Padding = UDim.new(0, 10)
+	list.SortOrder = Enum.SortOrder.LayoutOrder
+	list.Parent = cardsFrame
+
+	slotCards.Primary = createAbilityCard(cardsFrame, "Primary", "E", 1)
+	slotCards.Secondary = createAbilityCard(cardsFrame, "Secondary", "Q", 2)
+
+	classLabel = Instance.new("TextLabel")
+	classLabel.Size = UDim2.new(1, 0, 0, 18)
+	classLabel.Position = UDim2.new(0, 2, 0, 76)
+	classLabel.BackgroundTransparency = 1
+	classLabel.Font = Enum.Font.GothamBold
+	classLabel.TextSize = 13
+	classLabel.TextColor3 = Color3.fromRGB(220, 230, 245)
+	classLabel.TextXAlignment = Enum.TextXAlignment.Left
+	classLabel.Text = "Scout  •  Speed 100%   [1-4]"
+	classLabel.Parent = container
+
+	local hpBarBg = Instance.new("Frame")
+	hpBarBg.Size = UDim2.new(1, 0, 0, 24)
+	hpBarBg.Position = UDim2.new(0, 0, 0, 98)
+	hpBarBg.BackgroundColor3 = Color3.fromRGB(20, 22, 28)
+	hpBarBg.BorderSizePixel = 0
+	hpBarBg.Parent = container
+
+	local hpCorner = Instance.new("UICorner")
+	hpCorner.CornerRadius = UDim.new(0, 7)
+	hpCorner.Parent = hpBarBg
+
+	local hpStroke = Instance.new("UIStroke")
+	hpStroke.Color = Color3.fromRGB(65, 75, 95)
+	hpStroke.Thickness = 1.2
+	hpStroke.Parent = hpBarBg
+
+	hpFill = Instance.new("Frame")
+	hpFill.Size = UDim2.new(1, 0, 1, 0)
+	hpFill.BackgroundColor3 = Color3.fromRGB(70, 215, 115)
+	hpFill.BorderSizePixel = 0
+	hpFill.Parent = hpBarBg
+
+	local fillCorner = Instance.new("UICorner")
+	fillCorner.CornerRadius = UDim.new(0, 7)
+	fillCorner.Parent = hpFill
+
+	hpText = Instance.new("TextLabel")
+	hpText.Size = UDim2.new(1, -12, 1, 0)
+	hpText.Position = UDim2.new(0, 8, 0, 0)
+	hpText.BackgroundTransparency = 1
+	hpText.Font = Enum.Font.GothamBlack
+	hpText.TextSize = 12
+	hpText.TextColor3 = Color3.fromRGB(255, 255, 255)
+	hpText.TextXAlignment = Enum.TextXAlignment.Left
+	hpText.Text = "HP 100 / 100"
+	hpText.Parent = hpBarBg
+end
+
+function AbilityHUD.UpdateHeader()
+	if not screenGui then return end
+	local className = StatsCalculator.GetClassName(player)
+	local speedMult = math.floor(StatsCalculator.GetSpeedMultiplier(player) * 100 + 0.5)
+	classLabel.Text = string.format("%s  •  Speed %d%%   [1-4]", className, speedMult)
+
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if hum then
+		local cur = math.max(0, math.floor(hum.Health + 0.5))
+		local max = math.max(1, math.floor(hum.MaxHealth + 0.5))
+		local ratio = math.clamp(cur / max, 0, 1)
+		hpFill.Size = UDim2.new(ratio, 0, 1, 0)
+		hpText.Text = string.format("HP %d / %d", cur, max)
+	end
+end
+
+function AbilityHUD.UpdateSlot(slotName, abilityCfg, remCD, totalCD, isActive, remDur, maxDur)
+	if not screenGui then return end
+	local ui = slotCards[slotName]
+	if not ui then return end
+
+	if not abilityCfg then
+		ui.Card.Visible = false
+		return
+	end
+
+	ui.Card.Visible = true
+	local keyStr = (abilityCfg.Key and abilityCfg.Key.Name) or (slotName == "Primary" and "E" or "Q")
+	ui.Key.Text = keyStr
+	ui.Name.Text = abilityCfg.Name or abilityCfg.Type or slotName
+
+	if isActive and maxDur > 0 then
+		local ratio = math.clamp(remDur / maxDur, 0, 1)
+		ui.Status.Text = string.format("ACTIVE %.1fs", remDur)
+		ui.Status.TextColor3 = Color3.fromRGB(115, 230, 255)
+		ui.DurBar.Size = UDim2.new(ratio, 0, 1, 0)
+		ui.DurBar.BackgroundColor3 = Color3.fromRGB(115, 230, 255)
+		ui.Stroke.Color = Color3.fromRGB(115, 230, 255)
+	elseif remCD > 0 then
+		local cdRatio = math.clamp(remCD / math.max(0.01, totalCD), 0, 1)
+		ui.Status.Text = string.format("%.1fs", remCD)
+		ui.Status.TextColor3 = Color3.fromRGB(255, 195, 95)
+		ui.DurBar.Size = UDim2.new(1 - cdRatio, 0, 1, 0)
+		ui.DurBar.BackgroundColor3 = Color3.fromRGB(235, 110, 95)
+		ui.Stroke.Color = Color3.fromRGB(95, 70, 75)
+	else
+		ui.Status.Text = "READY"
+		ui.Status.TextColor3 = Color3.fromRGB(110, 235, 150)
+		ui.DurBar.Size = UDim2.new(1, 0, 1, 0)
+		ui.DurBar.BackgroundColor3 = Color3.fromRGB(85, 220, 140)
+		ui.Stroke.Color = Color3.fromRGB(75, 85, 110)
+	end
+end
+
+
+-- SAFE_METATABLE_FALLBACK
+setmetatable(AbilityHUD, { __index = function() return function() return false end end })
+
+return AbilityHUD
+
+
+========================================
+
+PATH: StarterPlayer.StarterPlayerScripts.Client.Abilities.CoinFlipAbility
+
+TYPE: ModuleScript
+
+========================================
+
+local Players = game:GetService("Players")
+
+local CoinFlipAbility = {}
+local player = Players.LocalPlayer
+
+function CoinFlipAbility.Execute()
+	player:SetAttribute("CoinFlipTrigger", os.clock())
+	return true
+end
+
+CoinFlipAbility.Start = CoinFlipAbility.Execute
+
+CoinFlipAbility.ForceCancel = CoinFlipAbility.ForceCancel or CoinFlipAbility.Cancel or CoinFlipAbility.Stop or function() end
+CoinFlipAbility.Cancel = CoinFlipAbility.Cancel or CoinFlipAbility.ForceCancel
+CoinFlipAbility.Stop = CoinFlipAbility.Stop or CoinFlipAbility.ForceCancel
+
+return CoinFlipAbility
+
+
+
+========================================
+
+PATH: StarterPlayer.StarterPlayerScripts.Client.Abilities.DashAbility
+
+TYPE: ModuleScript
+
+========================================
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local player = Players.LocalPlayer
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Modules = Shared:WaitForChild("Modules")
+local StatsCalculator = require(Modules:WaitForChild("StatsCalculator"))
+local AbilityFX = require(script.Parent:WaitForChild("AbilityFX"))
+
+local DashAbility = {}
+local activeConn = nil
+
+function DashAbility.Stop()
+	if activeConn then
+		activeConn:Disconnect()
+		activeConn = nil
+	end
+	player:SetAttribute("IsDashing", false)
+end
+
+function DashAbility.Execute(abilityCfg, isEnhanced)
+	local char = player.Character
+	if not char then return false end
+	local root = char:FindFirstChild("HumanoidRootPart")
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	if not root or not hum or hum.Health <= 0 then return false end
+
+	DashAbility.Stop()
+
+	local duration = (abilityCfg and abilityCfg.DashDuration) or (isEnhanced and 0.36 or 0.35)
+	local mult = (abilityCfg and abilityCfg.DashMultiplier) or (isEnhanced and 3.78 or 3.32)
+	local dashSpeed = StatsCalculator.GetRunSpeed(player) * mult
+
+	local dir = hum.MoveDirection
+	if dir.Magnitude < 0.05 then
+		local look = root.CFrame.LookVector
+		dir = Vector3.new(look.X, 0, look.Z)
+	end
+	if dir.Magnitude > 0.001 then
+		dir = dir.Unit
+	else
+		dir = Vector3.new(0, 0, -1)
+	end
+
+	player:SetAttribute("IsDashing", true)
+	AbilityFX.PlayDashFX(char, isEnhanced)
+
+	local elapsed = 0
+	activeConn = RunService.Heartbeat:Connect(function(dt)
+		elapsed += dt
+		if elapsed >= duration or not root.Parent or hum.Health <= 0 then
+			DashAbility.Stop()
+			hum.WalkSpeed = StatsCalculator.CalculateWalkSpeed(player, player:GetAttribute("IsRunning") == true)
+			return
+		end
+
+		local moveDir = hum.MoveDirection
+		if moveDir.Magnitude > 0.05 then
+			dir = dir:Lerp(moveDir.Unit, math.clamp(dt * 9, 0, 1)).Unit
+		end
+
+		local fade = 1 - ((elapsed / duration) ^ 1.8) * 0.30
+		local currentSpeed = dashSpeed * fade
+		hum.WalkSpeed = currentSpeed
+
+		local curVel = root.AssemblyLinearVelocity
+		root.AssemblyLinearVelocity = Vector3.new(
+			dir.X * currentSpeed,
+			math.max(curVel.Y, -8),
+			dir.Z * currentSpeed
+		)
+	end)
+
+	return true
+end
+
+DashAbility.Start = DashAbility.Execute
+
+-- SAFE_CANCEL_ALIASES
+DashAbility.ForceCancel = DashAbility.ForceCancel or DashAbility.Cancel or DashAbility.Stop or function() end
+DashAbility.Cancel = DashAbility.Cancel or DashAbility.ForceCancel
+DashAbility.Stop = DashAbility.Stop or DashAbility.ForceCancel
+
+return DashAbility
+
+
+========================================
+
+PATH: StarterPlayer.StarterPlayerScripts.Client.Abilities.GrappleAbility
+
+TYPE: ModuleScript
+
+========================================
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local CollectionService = game:GetService("CollectionService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local SoundService = game:GetService("SoundService")
+
+local player = Players.LocalPlayer
+local camera = workspace.CurrentCamera
+
+local remotesFolder = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Remotes")
+local AbilityFXRemote = remotesFolder:WaitForChild("AbilityFXRemote")
+
+local fnAbilityFX = script.Parent:FindFirstChild("AbilityFX")
+local AbilityFX = (fnAbilityFX and fnAbilityFX:IsA("ModuleScript")) and require(fnAbilityFX) or nil
+local fnAbilityHUD = script.Parent:FindFirstChild("AbilityHUD")
+local AbilityHUD = (fnAbilityHUD and fnAbilityHUD:IsA("ModuleScript")) and require(fnAbilityHUD) or nil
+
+local GrappleAbility = {}
+
+-- Tuned Nullscape / Spider-Man Physics Constants
+local MAX_DISTANCE = 165
+local MAX_DURATION = 15.0
+local COOLDOWN_DURATION = 1.0
+local MAX_ENERGY = 100
+local ENERGY_DRAIN_RATE = MAX_ENERGY / MAX_DURATION
+local BASE_REGEN_RATE = 22
+
+local MAX_SWING_SPEED = 95
+local MAX_LAUNCH_SPEED = 86
+local LAUNCH_MIN_FORWARD = 48
+local LAUNCH_Y_MIN = 72
+local LAUNCH_Y_MAX = 98
+local LAUNCH_FLOAT_TIME = 0.55
+local LAUNCH_GRAVITY_MULT = 0.72
+
+local SWING_GRAVITY_SCALE = 0.78
+local SWING_PUMP_ACCEL = 46
+local SWING_STEER_ACCEL = 0
+local ANTI_ORBIT_DAMPING = 6.5
+local MIN_ROPE_LENGTH = 16
+local GROUND_SKIM_HEIGHT = 4.5
+
+local WEB_ZIP_SPEED = 95
+local REEL_SPEED = 115
+local REEL_TRIGGER_DIST = 6.5
+local BHOP_WINDOW = 0.25
+local MOMENTUM_DECAY = 0.42
+
+local BASE_FOV = 85
+local MAX_FOV = 98
+local MAX_TILT_DEG = 4.5
+
+local COLOR_SWING = Color3.fromRGB(15, 15, 18)        -- Чёрный цвет троса
+local COLOR_REEL = Color3.fromRGB(255, 210, 60)
+local COLOR_PAD_USED_1 = Color3.fromRGB(255, 105, 180)
+local COLOR_PAD_USED_2 = Color3.fromRGB(255, 50, 50)
+local COLOR_CROSSHAIR_IDLE = Color3.fromRGB(255, 255, 255)
+local COLOR_CROSSHAIR_READY = Color3.fromRGB(220, 225, 235)
+
+local ZERO_FRICTION_PROPS = PhysicalProperties.new(0.7, 0, 0, 1, 1)
+
+-- State
+local isGrappling = false
+local inMomentumAir = false
+local momentumVel = Vector3.zero
+local initialReleaseSpeed = 0
+local grappleMode = "Swing" -- "Swing" | "WebZip" | "Reel"
+local anchorPos = Vector3.zero
+local targetInstance = nil
+local ropeLength = 0
+local grappleElapsed = 0
+local attachTimestamp = 0
+local cooldownEndTime = 0
+
+local energy = MAX_ENERGY
+local regenMultiplier = 1.0
+local bhopReadyUntil = 0
+local savedBhopVel = Vector3.zero
+local releaseGraceTimer = 0
+local launchFloatTimer = 0
+local currentTiltDeg = 0
+local currentFOV = BASE_FOV
+
+local onDetachCooldownCallback = nil
+local beamObj = nil
+local attChar = nil
+local attAnchor = nil
+local speedTrail = nil
+local sfxShoot, sfxWind, sfxLaunch, sfxPad
+
+local touchedGifts = {}
+
+local function initSounds()
+	if sfxShoot then return end
+
+	local folder = SoundService:FindFirstChild("GrappleSFX")
+	if not folder then
+		folder = Instance.new("Folder")
+		folder.Name = "GrappleSFX"
+		folder.Parent = SoundService
+	end
+
+	sfxShoot = Instance.new("Sound")
+	sfxShoot.Name = "Shoot"
+	sfxShoot.SoundId = "rbxassetid://9119713951"
+	sfxShoot.Volume = 0.45
+	sfxShoot.PlaybackSpeed = 1.35
+	sfxShoot.Parent = folder
+
+	sfxWind = Instance.new("Sound")
+	sfxWind.Name = "Wind"
+	sfxWind.SoundId = "rbxassetid://9114223745"
+	sfxWind.Looped = true
+	sfxWind.Volume = 0
+	sfxWind.PlaybackSpeed = 1.0
+	sfxWind.Parent = folder
+
+	sfxLaunch = Instance.new("Sound")
+	sfxLaunch.Name = "Launch"
+	sfxLaunch.SoundId = "rbxassetid://9119720940"
+	sfxLaunch.Volume = 0.55
+	sfxLaunch.PlaybackSpeed = 1.15
+	sfxLaunch.Parent = folder
+
+	sfxPad = Instance.new("Sound")
+	sfxPad.Name = "JumpPad"
+	sfxPad.SoundId = "rbxassetid://9119720940"
+	sfxPad.Volume = 0.65
+	sfxPad.PlaybackSpeed = 1.45
+	sfxPad.Parent = folder
+end
+
+local function isTaggedOrNamed(inst, tag)
+	if not inst then return false end
+	if CollectionService:HasTag(inst, tag) or inst.Name == tag then
+		return true
+	end
+	if inst.Parent and (CollectionService:HasTag(inst.Parent, tag) or inst.Parent.Name == tag) then
+		return true
+	end
+	return false
+end
+
+local function resolveInteractivePart(inst, tag)
+	if not inst then return nil end
+	if CollectionService:HasTag(inst, tag) or inst.Name == tag then
+		return inst
+	end
+	if inst.Parent and (CollectionService:HasTag(inst.Parent, tag) or inst.Parent.Name == tag) then
+		return inst.Parent:IsA("BasePart") and inst.Parent or inst
+	end
+	return nil
+end
+
+local function setZeroFriction(char, enabled)
+	if not char then return end
+	for _, part in ipairs(char:GetDescendants()) do
+		if part:IsA("BasePart") then
+			if enabled then
+				part.CustomPhysicalProperties = ZERO_FRICTION_PROPS
+			else
+				part.CustomPhysicalProperties = nil
+			end
+		end
+	end
+end
+
+local function keepCharacterUpright(root, lookDir)
+	if not root then return end
+	root.AssemblyAngularVelocity = Vector3.zero
+	local flatLook = Vector3.new(lookDir.X, 0, lookDir.Z)
+	if flatLook.Magnitude < 0.01 then
+		local currentLook = root.CFrame.LookVector
+		flatLook = Vector3.new(currentLook.X, 0, currentLook.Z)
+	end
+	if flatLook.Magnitude > 0.01 then
+		root.CFrame = CFrame.lookAt(root.Position, root.Position + flatLook.Unit, Vector3.yAxis)
+	end
+end
+
+local function setGrappleHumanoidLock(hum, root, locked)
+	if not hum then return end
+	if locked then
+		hum.AutoRotate = false
+		hum.PlatformStand = false
+		hum:SetStateEnabled(Enum.HumanoidStateType.Running, false)
+		hum:SetStateEnabled(Enum.HumanoidStateType.RunningNoPhysics, false)
+		hum:SetStateEnabled(Enum.HumanoidStateType.Landed, false)
+		hum:SetStateEnabled(Enum.HumanoidStateType.Climbing, false)
+		hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
+		hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
+		hum:ChangeState(Enum.HumanoidStateType.Physics)
+	else
+		hum.AutoRotate = true
+		hum.PlatformStand = false
+		hum:SetStateEnabled(Enum.HumanoidStateType.Running, true)
+		hum:SetStateEnabled(Enum.HumanoidStateType.RunningNoPhysics, true)
+		hum:SetStateEnabled(Enum.HumanoidStateType.Landed, true)
+		hum:SetStateEnabled(Enum.HumanoidStateType.Climbing, true)
+		hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
+		hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
+		if root then
+			keepCharacterUpright(root, camera.CFrame.LookVector)
+		end
+		hum:ChangeState(Enum.HumanoidStateType.Freefall)
+	end
+end
+
+local function getAimRay()
+	local viewport = camera.ViewportSize
+	local mousePos = UserInputService:GetMouseLocation()
+	local isShiftLock = not UserInputService.MouseIconEnabled
+	local screenPt = isShiftLock and Vector2.new(viewport.X * 0.5, viewport.Y * 0.5) or mousePos
+	return camera:ViewportPointToRay(screenPt.X, screenPt.Y)
+end
+
+local function castGrappleRay(char)
+	local unitRay = getAimRay()
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { char, camera }
+	params.IgnoreWater = true
+
+	local result = workspace:Raycast(unitRay.Origin, unitRay.Direction * MAX_DISTANCE, params)
+	if not result then
+		return nil
+	end
+
+	local root = char:FindFirstChild("HumanoidRootPart")
+	if root and (result.Position - root.Position).Magnitude > MAX_DISTANCE then
+		return nil
+	end
+	return result
+end
+
+local function cleanupVisuals()
+	if beamObj then beamObj:Destroy(); beamObj = nil end
+	if attChar then attChar:Destroy(); attChar = nil end
+	if attAnchor then attAnchor:Destroy(); attAnchor = nil end
+end
+
+local function createVisuals(char, hitPos, mode)
+	cleanupVisuals()
+
+	-- Крепим трос к Torso в точку, где сходятся поднятые кисти рук в R6Animator (swingDeg = 138°)
+	local attachPart = char:FindFirstChild("Torso") or char:FindFirstChild("HumanoidRootPart")
+	if not attachPart then return end
+
+	attChar = Instance.new("Attachment")
+	attChar.Name = "GrappleCharAtt"
+	attChar.Position = Vector3.new(0, 1.48, -1.05)
+	attChar.Parent = attachPart
+
+	attAnchor = Instance.new("Attachment")
+	attAnchor.Name = "GrappleAnchorAtt"
+	attAnchor.WorldPosition = hitPos
+	attAnchor.Parent = workspace.Terrain
+
+	local isReel = (mode == "Reel")
+	local beamColor = isReel and COLOR_REEL or COLOR_SWING
+
+	beamObj = Instance.new("Beam")
+	beamObj.Name = "GrappleBeam"
+	beamObj.Attachment0 = attChar
+	beamObj.Attachment1 = attAnchor
+	beamObj.Color = ColorSequence.new(beamColor)
+	beamObj.Width0 = 0.18
+	beamObj.Width1 = 0.10
+	beamObj.FaceCamera = true
+	beamObj.LightEmission = isReel and 1 or 0
+	beamObj.LightInfluence = 0
+	beamObj.Segments = 24
+	beamObj.CurveSize0 = 8
+	beamObj.CurveSize1 = -4
+	beamObj.Transparency = NumberSequence.new(0)
+	beamObj.Parent = attachPart
+end
+
+local function ensureSpeedTrail(char)
+	if speedTrail and speedTrail.Parent then return speedTrail end
+	local root = char:FindFirstChild("HumanoidRootPart")
+	if not root then return nil end
+
+	local a0 = root:FindFirstChild("GrappleTrailA0") or Instance.new("Attachment")
+	a0.Name = "GrappleTrailA0"
+	a0.Position = Vector3.new(-0.6, 0.2, 0)
+	a0.Parent = root
+
+	local a1 = root:FindFirstChild("GrappleTrailA1") or Instance.new("Attachment")
+	a1.Name = "GrappleTrailA1"
+	a1.Position = Vector3.new(0.6, -0.2, 0)
+	a1.Parent = root
+
+	speedTrail = Instance.new("Trail")
+	speedTrail.Name = "GrappleSpeedTrail"
+	speedTrail.Attachment0 = a0
+	speedTrail.Attachment1 = a1
+	speedTrail.Lifetime = 0.15
+	speedTrail.MinLength = 0.1
+	speedTrail.FaceCamera = true
+	speedTrail.LightEmission = 0.7
+	speedTrail.Color = ColorSequence.new(Color3.fromRGB(225, 248, 255))
+	speedTrail.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.58),
+		NumberSequenceKeypoint.new(1, 1.0),
+	})
+	speedTrail.WidthScale = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.12),
+		NumberSequenceKeypoint.new(1, 0.0),
+	})
+	speedTrail.Enabled = false
+	speedTrail.Parent = root
+	return speedTrail
+end
+
+local function updateCrosshairFeedback(char)
+	local gui = player:FindFirstChild("PlayerGui")
+	if not gui then return end
+	local hud = gui:FindFirstChild("ShiftLockUI")
+	local dot = hud and hud:FindFirstChild("CrosshairDot")
+	if not dot then return end
+	if player:GetAttribute("CurrentClass") ~= "Grappler" then
+		dot.BackgroundColor3 = COLOR_CROSSHAIR_IDLE
+		dot.BackgroundTransparency = 0.15
+		return
+	end
+	local hit = char and castGrappleRay(char)
+	if not hit then
+		dot.BackgroundColor3 = COLOR_CROSSHAIR_IDLE
+		dot.BackgroundTransparency = 0.45
+		return
+	end
+	local jumpPad = resolveInteractivePart(hit.Instance, "JumpPad")
+	local orb = resolveInteractivePart(hit.Instance, "Orb")
+	if jumpPad then
+		local uses = jumpPad:GetAttribute("Uses") or 0
+		if uses >= 2 then
+			dot.BackgroundColor3 = COLOR_PAD_USED_2
+		else
+			dot.BackgroundColor3 = COLOR_REEL
+		end
+		dot.BackgroundTransparency = 0.0
+	elseif orb then
+		dot.BackgroundColor3 = COLOR_REEL
+		dot.BackgroundTransparency = 0.0
+	else
+		dot.BackgroundColor3 = COLOR_CROSSHAIR_READY
+		dot.BackgroundTransparency = 0.0
+	end
+end
+local function bindGiftTouch(char)
+	local root = char:WaitForChild("HumanoidRootPart", 5)
+	if not root then return end
+	root.Touched:Connect(function(hit)
+		if not hit or not hit.Parent then return end
+		local giftPart = resolveInteractivePart(hit, "Gift")
+		if giftPart and not touchedGifts[giftPart] then
+			touchedGifts[giftPart] = true
+			energy = math.min(MAX_ENERGY, energy + 20)
+			regenMultiplier = math.min(2.5, regenMultiplier + 0.1)
+			player:SetAttribute("GrappleEnergy", math.floor(energy + 0.5))
+			if sfxLaunch then
+				sfxLaunch:Play()
+			end
+			giftPart.Transparency = 1
+			giftPart.CanCollide = false
+			task.delay(8, function()
+				if giftPart and giftPart.Parent then
+					giftPart.Transparency = 0
+					giftPart.CanCollide = true
+					touchedGifts[giftPart] = nil
+				end
+			end)
+		end
+	end)
+end
+local function startInternalCooldown()
+	cooldownEndTime = os.clock() + COOLDOWN_DURATION
+	if type(AbilityHUD) == "table" and AbilityHUD.StartCooldown then
+		pcall(AbilityHUD.StartCooldown, "Grapple", COOLDOWN_DURATION)
+		pcall(AbilityHUD.StartCooldown, 1, COOLDOWN_DURATION)
+	end
+	if onDetachCooldownCallback then
+		local cb = onDetachCooldownCallback
+		onDetachCooldownCallback = nil
+		pcall(cb, COOLDOWN_DURATION)
+	end
+end
+local function setAirMomentum(vel)
+	inMomentumAir = true
+	bhopReadyUntil = 0
+	savedBhopVel = Vector3.zero
+	momentumVel = Vector3.new(vel.X, 0, vel.Z)
+	initialReleaseSpeed = math.max(momentumVel.Magnitude, LAUNCH_MIN_FORWARD)
+end
+local function detachGrapple(triggerCooldown, keepMomentumAir, softLand)
+	if not isGrappling then return end
+	isGrappling = false
+	targetInstance = nil
+	cleanupVisuals()
+	-- Выключаем позу полёта на крюке в R6Animator
+	player:SetAttribute("IsGrappling", false)
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	if char then
+		setZeroFriction(char, false)
+	end
+	if hum then
+		setGrappleHumanoidLock(hum, root, false)
+	end
+	if softLand and root then
+		inMomentumAir = false
+		momentumVel = Vector3.zero
+		initialReleaseSpeed = 0
+		releaseGraceTimer = 0
+		launchFloatTimer = 0
+		bhopReadyUntil = 0
+		savedBhopVel = Vector3.zero
+		local v = root.AssemblyLinearVelocity
+		root.AssemblyLinearVelocity = Vector3.new(v.X * 0.15, math.min(v.Y, 2), v.Z * 0.15)
+	elseif keepMomentumAir and root then
+		local v = root.AssemblyLinearVelocity
+		local horiz = Vector3.new(v.X, 0, v.Z)
+		local hSpeed = horiz.Magnitude
+		local camFlat = Vector3.new(camera.CFrame.LookVector.X, 0, camera.CFrame.LookVector.Z)
+		camFlat = camFlat.Magnitude > 0.01 and camFlat.Unit or Vector3.new(0, 0, -1)
+		local swingFactor = math.clamp((hSpeed - 12) / (MAX_SWING_SPEED - 12), 0, 1)
+		local currentDir = horiz.Magnitude > 10 and horiz.Unit or camFlat
+		local launchDir = (currentDir * 0.45 + camFlat * 0.55)
+		launchDir = launchDir.Magnitude > 0.01 and launchDir.Unit or camFlat
+		local forwardSpeed = math.clamp(
+			math.max(hSpeed * 0.85, LAUNCH_MIN_FORWARD) + (24 * swingFactor),
+			LAUNCH_MIN_FORWARD,
+			MAX_LAUNCH_SPEED
+		)
+		local launchHoriz = launchDir * forwardSpeed
+		local launchY = math.clamp(LAUNCH_Y_MIN + (LAUNCH_Y_MAX - LAUNCH_Y_MIN) * swingFactor, LAUNCH_Y_MIN, LAUNCH_Y_MAX)
+		local finalVel = Vector3.new(launchHoriz.X, launchY, launchHoriz.Z)
+		setAirMomentum(finalVel)
+		releaseGraceTimer = 0.55
+		launchFloatTimer = LAUNCH_FLOAT_TIME
+		root.AssemblyLinearVelocity = finalVel
+		task.defer(function()
+			if root and root.Parent and inMomentumAir then
+				root.AssemblyLinearVelocity = finalVel
+			end
+		end)
+		-- Запускаем переднее сальто в R6Animator при вылете
+		player:SetAttribute("FlipTrigger", os.clock())
+		if sfxLaunch then sfxLaunch:Play() end
+	else
+		inMomentumAir = false
+		momentumVel = Vector3.zero
+		initialReleaseSpeed = 0
+		releaseGraceTimer = 0
+		launchFloatTimer = 0
+		bhopReadyUntil = 0
+		savedBhopVel = Vector3.zero
+	end
+	pcall(function()
+		AbilityFXRemote:FireServer("GrappleEnd")
+	end)
+	if triggerCooldown then
+		startInternalCooldown()
+	end
+end
+function GrappleAbility.IsActive()
+	return isGrappling
+end
+function GrappleAbility.IsOnCooldown()
+	return os.clock() < cooldownEndTime
+end
+function GrappleAbility.GetCooldownRemaining()
+	return math.max(0, cooldownEndTime - os.clock()), COOLDOWN_DURATION
+end
+function GrappleAbility.ForceCancel()
+	if isGrappling then
+		detachGrapple(false, false, false)
+	end
+	player:SetAttribute("IsGrappling", false)
+	inMomentumAir = false
+	momentumVel = Vector3.zero
+	initialReleaseSpeed = 0
+	bhopReadyUntil = 0
+	savedBhopVel = Vector3.zero
+	releaseGraceTimer = 0
+	launchFloatTimer = 0
+	cooldownEndTime = 0
+	local char = player.Character
+	if char then
+		setZeroFriction(char, false)
+		local hum = char:FindFirstChildOfClass("Humanoid")
+		local root = char:FindFirstChild("HumanoidRootPart")
+		if hum then
+			setGrappleHumanoidLock(hum, root, false)
+		end
+	end
+end
+function GrappleAbility.RequestRelease()
+	if not isGrappling then return false end
+	if (os.clock() - attachTimestamp) >= 0.12 then
+		detachGrapple(true, true, false)
+		return true
+	end
+	return false
+end
+function GrappleAbility.Execute(...)
+	initSounds()
+	local abilityConfig = {}
+	local startCooldownCallback = nil
+	for i = 1, select("#", ...) do
+		local v = select(i, ...)
+		if type(v) == "table" then
+			abilityConfig = v
+		elseif type(v) == "function" then
+			startCooldownCallback = v
+		end
+	end
+	if isGrappling then
+		if (os.clock() - attachTimestamp) >= 0.12 then
+			detachGrapple(true, true, false)
+		end
+		return false
+	end
+	if os.clock() < cooldownEndTime then
+		return false
+	end
+	if energy <= 5 then
+		return false
+	end
+	local char = player.Character
+	if not char then return false end
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	local root = char:FindFirstChild("HumanoidRootPart")
+	if not hum or not root or hum.Health <= 0 then return false end
+	MAX_DISTANCE = abilityConfig.MaxDistance or 165
+	MAX_DURATION = abilityConfig.MaxDuration or 15.0
+	COOLDOWN_DURATION = 1.0
+	ENERGY_DRAIN_RATE = MAX_ENERGY / MAX_DURATION
+	local rayResult = castGrappleRay(char)
+	if not rayResult then
+		return false
+	end
+	local hitInst = rayResult.Instance
+	local jumpPad = resolveInteractivePart(hitInst, "JumpPad")
+	local orb = resolveInteractivePart(hitInst, "Orb")
+	local initialDist = (rayResult.Position - root.Position).Magnitude
+	if initialDist < 6 then
+		return false
+	end
+	if jumpPad then
+		local uses = jumpPad:GetAttribute("Uses") or 0
+		if uses >= 2 then
+			return false
+		end
+		grappleMode = "Reel"
+		targetInstance = jumpPad
+		anchorPos = jumpPad.Position
+	elseif orb then
+		grappleMode = "Reel"
+		targetInstance = orb
+		anchorPos = orb.Position
+	else
+		targetInstance = hitInst
+		anchorPos = rayResult.Position
+		local heightDiff = anchorPos.Y - root.Position.Y
+		if heightDiff > 3.5 then
+			grappleMode = "Swing"
+		else
+			grappleMode = "WebZip"
+		end
+	end
+	isGrappling = true
+	inMomentumAir = false
+	momentumVel = Vector3.zero
+	initialReleaseSpeed = 0
+	bhopReadyUntil = 0
+	savedBhopVel = Vector3.zero
+	releaseGraceTimer = 0
+	launchFloatTimer = 0
+	grappleElapsed = 0
+	attachTimestamp = os.clock()
+	onDetachCooldownCallback = startCooldownCallback
+	-- Включаем позу полёта на крюке в R6Animator
+	player:SetAttribute("IsGrappling", true)
+	setZeroFriction(char, true)
+	setGrappleHumanoidLock(hum, root, true)
+	local dir = (anchorPos - root.Position).Unit
+	local currentVel = root.AssemblyLinearVelocity
+	if grappleMode == "Swing" then
+		local heightRatio = math.clamp((anchorPos.Y - root.Position.Y) / 60, 0, 1)
+		local lengthMult = 1.02 + (0.14 * heightRatio)
+		ropeLength = math.clamp(initialDist * lengthMult, MIN_ROPE_LENGTH, MAX_DISTANCE)
+		local rayParams = RaycastParams.new()
+		rayParams.FilterType = Enum.RaycastFilterType.Exclude
+		rayParams.FilterDescendantsInstances = { char, camera }
+		local groundBelow = workspace:Raycast(Vector3.new(anchorPos.X, anchorPos.Y - 2, anchorPos.Z), Vector3.new(0, -MAX_DISTANCE, 0), rayParams)
+		if groundBelow then
+			local maxSafeRope = (anchorPos.Y - groundBelow.Position.Y) - 4.5
+			if maxSafeRope > MIN_ROPE_LENGTH then
+				ropeLength = math.min(ropeLength, maxSafeRope)
+			end
+		end
+		local onGround = workspace:Raycast(root.Position, Vector3.new(0, -4.5, 0), rayParams) ~= nil
+		local camFlat = Vector3.new(camera.CFrame.LookVector.X, 0, camera.CFrame.LookVector.Z)
+		camFlat = camFlat.Magnitude > 0.01 and camFlat.Unit or Vector3.new(dir.X, 0, dir.Z).Unit
+		if onGround then
+			root.AssemblyLinearVelocity = currentVel * 0.5 + camFlat * 14 + Vector3.new(0, 12, 0)
+		else
+			root.AssemblyLinearVelocity = currentVel + camFlat * 8
+		end
+	elseif grappleMode == "WebZip" then
+		ropeLength = initialDist
+		local flatToTarget = Vector3.new(anchorPos.X - root.Position.X, 0, anchorPos.Z - root.Position.Z)
+		local flatDir = flatToTarget.Magnitude > 0.01 and flatToTarget.Unit or dir
+		root.AssemblyLinearVelocity = flatDir * WEB_ZIP_SPEED + Vector3.new(0, 14, 0)
+	else
+		ropeLength = initialDist
+	end
+	createVisuals(char, anchorPos, grappleMode)
+	if sfxShoot then sfxShoot:Play() end
+	if type(AbilityFX) == "table" and AbilityFX.PlayGrappleStart then
+		pcall(AbilityFX.PlayGrappleStart, char, anchorPos)
+	end
+	pcall(function()
+		AbilityFXRemote:FireServer("GrappleStart", anchorPos)
+	end)
+	return true
+end
+UserInputService.InputBegan:Connect(function(input, gp)
+	if gp then return end
+	if input.KeyCode ~= Enum.KeyCode.Space then return end
+	local char = player.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not root or not hum then return end
+	if isGrappling then
+		detachGrapple(true, true, false)
+	elseif os.clock() <= bhopReadyUntil and savedBhopVel.Magnitude > 18 then
+		bhopReadyUntil = 0
+		local boostVel = Vector3.new(savedBhopVel.X, 58, savedBhopVel.Z)
+		setAirMomentum(boostVel)
+		releaseGraceTimer = 0.25
+		root.AssemblyLinearVelocity = boostVel
+		if sfxLaunch then sfxLaunch:Play() end
+	end
+end)
+player.CharacterAdded:Connect(function(char)
+	GrappleAbility.ForceCancel()
+	energy = MAX_ENERGY
+	regenMultiplier = 1.0
+	bindGiftTouch(char)
+end)
+if player.Character then
+	bindGiftTouch(player.Character)
+end
+RunService.Heartbeat:Connect(function(dt)
+	dt = math.min(dt, 0.05)
+	local char = player.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	updateCrosshairFeedback(char)
+	if not char or not root or not hum or hum.Health <= 0 then
+		if isGrappling then
+			detachGrapple(false, false, false)
+		end
+		return
+	end
+	local camCF = camera.CFrame
+	local camLook3D = camCF.LookVector
+	local camLook = Vector3.new(camLook3D.X, 0, camLook3D.Z)
+	camLook = camLook.Magnitude > 0.01 and camLook.Unit or Vector3.new(0, 0, -1)
+	local camRight = Vector3.new(camCF.RightVector.X, 0, camCF.RightVector.Z)
+	camRight = camRight.Magnitude > 0.01 and camRight.Unit or Vector3.new(1, 0, 0)
+	local moveForward = (UserInputService:IsKeyDown(Enum.KeyCode.W) and 1 or 0) - (UserInputService:IsKeyDown(Enum.KeyCode.S) and 1 or 0)
+	local moveRight = isGrappling and 0 or ((UserInputService:IsKeyDown(Enum.KeyCode.D) and 1 or 0) - (UserInputService:IsKeyDown(Enum.KeyCode.A) and 1 or 0))
+	local targetTilt = 0
+	if isGrappling then
+		grappleElapsed += dt
+		energy = math.max(0, energy - ENERGY_DRAIN_RATE * dt)
+		player:SetAttribute("GrappleEnergy", math.floor(energy + 0.5))
+		if grappleElapsed >= MAX_DURATION or energy <= 0 then
+			detachGrapple(true, true, false)
+			return
+		end
+		if hum:GetState() ~= Enum.HumanoidStateType.Physics then
+			hum:ChangeState(Enum.HumanoidStateType.Physics)
+		end
+		if root.CustomPhysicalProperties ~= ZERO_FRICTION_PROPS then
+			root.CustomPhysicalProperties = ZERO_FRICTION_PROPS
+		end
+		if beamObj then
+			local alpha = math.clamp(grappleElapsed / 0.12, 0, 1)
+			beamObj.CurveSize0 = 8 * (1 - alpha)
+			beamObj.CurveSize1 = -4 * (1 - alpha)
+		end
+		if targetInstance and targetInstance:IsA("BasePart") and grappleMode == "Reel" then
+			anchorPos = targetInstance.Position
+			if attAnchor then
+				attAnchor.WorldPosition = anchorPos
+			end
+		end
+		local toAnchor = anchorPos - root.Position
+		local dist = toAnchor.Magnitude
+		local dir = dist > 0.01 and (toAnchor / dist) or Vector3.yAxis
+		local vel = root.AssemblyLinearVelocity
+		if grappleMode == "Swing" then
+			vel += Vector3.new(0, workspace.Gravity * (1 - SWING_GRAVITY_SCALE) * dt, 0)
+			local driveAim = (moveForward >= 0) and camLook or -camLook
+			local horizVel = Vector3.new(vel.X, 0, vel.Z)
+			local forwardSpeed = horizVel:Dot(camLook)
+			local sideVel = horizVel - camLook * forwardSpeed
+			vel -= sideVel * math.min(1, ANTI_ORBIT_DAMPING * dt)
+			local tangent3D = driveAim - dir * driveAim:Dot(dir)
+			if tangent3D.Magnitude > 0.01 then
+				tangent3D = tangent3D.Unit
+				local pumpStrength = (moveForward ~= 0) and SWING_PUMP_ACCEL or (SWING_PUMP_ACCEL * 0.45)
+				vel += tangent3D * (pumpStrength * dt)
+			end
+			local rayParams = RaycastParams.new()
+			rayParams.FilterType = Enum.RaycastFilterType.Exclude
+			rayParams.FilterDescendantsInstances = { char, camera }
+			local floorCheck = workspace:Raycast(root.Position, Vector3.new(0, -GROUND_SKIM_HEIGHT, 0), rayParams)
+			if floorCheck and vel.Y < 0 then
+				local horizSpeed = Vector3.new(vel.X, 0, vel.Z).Magnitude
+				local totalSpeed = vel.Magnitude
+				local horizDir = horizSpeed > 0.1 and Vector3.new(vel.X, 0, vel.Z).Unit or camLook
+				vel = horizDir * math.max(horizSpeed, totalSpeed * 0.96) + Vector3.new(0, 4, 0)
+			end
+			if dist >= ropeLength then
+				local speedBefore = math.min(vel.Magnitude, MAX_SWING_SPEED)
+				local radialOut = vel:Dot(-dir)
+				if radialOut > 0 then
+					vel += dir * radialOut
+					if vel.Magnitude > 0.1 then
+						local conservedSpeed = math.max(vel.Magnitude, speedBefore * 0.995)
+						vel = vel.Unit * conservedSpeed
+					end
+				end
+				local overshoot = dist - ropeLength
+				if overshoot > 0.2 then
+					vel += dir * math.min(overshoot * 28, 65)
+				end
+			end
+			if vel.Magnitude > MAX_SWING_SPEED then
+				vel = vel.Unit * MAX_SWING_SPEED
+			end
+			if vel.Y > 62 then
+				vel = Vector3.new(vel.X, 62, vel.Z)
+			end
+			root.AssemblyLinearVelocity = vel
+		elseif grappleMode == "WebZip" then
+			if dist <= 8 or grappleElapsed > 1.2 then
+				detachGrapple(true, false, true)
+				return
+			end
+			local zipVel = dir * WEB_ZIP_SPEED
+			zipVel = Vector3.new(zipVel.X, math.clamp(zipVel.Y + 8, -20, 16), zipVel.Z)
+			root.AssemblyLinearVelocity = zipVel
+		elseif grappleMode == "Reel" then
+			root.AssemblyLinearVelocity = dir * REEL_SPEED
+			if dist <= REEL_TRIGGER_DIST then
+				local hitObj = targetInstance
+				detachGrapple(true, false, true)
+				if hitObj and isTaggedOrNamed(hitObj, "JumpPad") then
+					local uses = (hitObj:GetAttribute("Uses") or 0) + 1
+					hitObj:SetAttribute("Uses", uses)
+					if uses == 1 then
+						hitObj.Color = COLOR_PAD_USED_1
+					else
+						hitObj.Color = COLOR_PAD_USED_2
+					end
+					local curV = root.AssemblyLinearVelocity
+					local padOut = Vector3.new(curV.X * 0.65, 96, curV.Z * 0.65)
+					root.AssemblyLinearVelocity = padOut
+					setAirMomentum(padOut)
+					releaseGraceTimer = 0.45
+					if sfxPad then sfxPad:Play() end
+				elseif hitObj and isTaggedOrNamed(hitObj, "Orb") then
+					energy = math.min(MAX_ENERGY, energy + 25)
+					player:SetAttribute("GrappleEnergy", math.floor(energy + 0.5))
+					local orbOut = camera.CFrame.LookVector * 105 + Vector3.new(0, 48, 0)
+					root.AssemblyLinearVelocity = orbOut
+					setAirMomentum(orbOut)
+					releaseGraceTimer = 0.45
+					if sfxLaunch then sfxLaunch:Play() end
+				end
+				return
+			end
+		end
+		local flatVel = Vector3.new(root.AssemblyLinearVelocity.X, 0, root.AssemblyLinearVelocity.Z)
+		local lookDir = flatVel.Magnitude > 6 and flatVel.Unit or camLook
+		keepCharacterUpright(root, lookDir)
+	else
+		if energy < MAX_ENERGY then
+			energy = math.min(MAX_ENERGY, energy + (BASE_REGEN_RATE * regenMultiplier) * dt)
+			player:SetAttribute("GrappleEnergy", math.floor(energy + 0.5))
+		end
+		if inMomentumAir then
+			root.AssemblyAngularVelocity = Vector3.zero
+			if releaseGraceTimer > 0 then
+				releaseGraceTimer -= dt
+			end
+			local dampedRight = moveRight * 0.12
+			local airWishDir = (camLook * moveForward + camRight * dampedRight)
+			if airWishDir.Magnitude > 0.01 then
+				airWishDir = airWishDir.Unit
+			end
+			local currentCap = math.min(initialReleaseSpeed, MAX_LAUNCH_SPEED)
+			if airWishDir.Magnitude > 0.01 then
+				momentumVel += airWishDir * (22 * dt)
+				if momentumVel.Magnitude > currentCap then
+					momentumVel = momentumVel.Unit * currentCap
+				end
+			end
+			momentumVel = momentumVel * math.max(0, 1 - MOMENTUM_DECAY * dt)
+			initialReleaseSpeed = math.max(24, initialReleaseSpeed * math.max(0, 1 - MOMENTUM_DECAY * dt))
+			local curV = root.AssemblyLinearVelocity
+			local nextY = curV.Y
+			if launchFloatTimer > 0 then
+				launchFloatTimer -= dt
+				nextY += workspace.Gravity * (1 - LAUNCH_GRAVITY_MULT) * dt
+			end
+			if releaseGraceTimer <= 0 and nextY <= 1 then
+				local rayParams = RaycastParams.new()
+				rayParams.FilterType = Enum.RaycastFilterType.Exclude
+				rayParams.FilterDescendantsInstances = { char, camera }
+				local floorHit = workspace:Raycast(root.Position, Vector3.new(0, -4.2, 0), rayParams)
+				if floorHit then
+					savedBhopVel = momentumVel
+					bhopReadyUntil = os.clock() + BHOP_WINDOW
+					inMomentumAir = false
+					momentumVel = Vector3.zero
+					root.AssemblyLinearVelocity = Vector3.new(curV.X * 0.2, math.min(nextY, 0), curV.Z * 0.2)
+					return
+				end
+			end
+			root.AssemblyLinearVelocity = Vector3.new(momentumVel.X, nextY, momentumVel.Z)
+		end
+	end
+	local speed = root.AssemblyLinearVelocity.Magnitude
+	local trail = ensureSpeedTrail(char)
+	if trail then
+		trail.Enabled = isGrappling or (speed > 52)
+	end
+	if sfxWind then
+		if isGrappling or inMomentumAir then
+			if not sfxWind.IsPlaying then sfxWind:Play() end
+			local speedAlpha = math.clamp((speed - 25) / (MAX_SWING_SPEED - 25), 0, 1)
+			sfxWind.Volume = speedAlpha * 0.45
+			sfxWind.PlaybackSpeed = 0.85 + speedAlpha * 0.45
+		else
+			if sfxWind.IsPlaying then sfxWind:Stop() end
+		end
+	end
+	local targetFOV = BASE_FOV
+	if isGrappling or inMomentumAir then
+		local fovAlpha = math.clamp((speed - 24) / (MAX_SWING_SPEED - 24), 0, 1)
+		targetFOV = BASE_FOV + (MAX_FOV - BASE_FOV) * fovAlpha
+	end
+	currentFOV = currentFOV + (targetFOV - currentFOV) * math.min(1, dt * 8)
+	camera.FieldOfView = currentFOV
+	currentTiltDeg = currentTiltDeg + (targetTilt - currentTiltDeg) * math.min(1, dt * 8)
+	if math.abs(currentTiltDeg) > 0.05 then
+		camera.CFrame = camera.CFrame * CFrame.Angles(0, 0, math.rad(currentTiltDeg))
+	end
+end)
+-- Compatibility aliases for AbilityController
+GrappleAbility.Cancel = function()
+	if isGrappling then
+		detachGrapple(true, true, false)
+	end
+end
+GrappleAbility.Reset = GrappleAbility.ForceCancel
+GrappleAbility.Cleanup = GrappleAbility.ForceCancel
+GrappleAbility.Stop = function()
+	if isGrappling then
+		detachGrapple(true, true, false)
+	end
+end
+GrappleAbility.Release = GrappleAbility.RequestRelease
+GrappleAbility.IsGrappling = GrappleAbility.IsActive
+GrappleAbility.Start = GrappleAbility.Execute
+GrappleAbility.Use = GrappleAbility.Execute
+GrappleAbility.Activate = GrappleAbility.Execute
+GrappleAbility.Toggle = GrappleAbility.Execute
+GrappleAbility.GetCooldown = GrappleAbility.GetCooldownRemaining
+setmetatable(GrappleAbility, {
+	__index = function(_, key)
+		local k = tostring(key)
+		if string.sub(k, 1, 2) == "Is" or string.sub(k, 1, 3) == "Has" then
+			return function() return isGrappling end
+		elseif string.sub(k, 1, 3) == "Get" then
+			return function()
+				if isGrappling then
+					return math.max(0, MAX_DURATION - grappleElapsed), MAX_DURATION
+				end
+				return math.max(0, cooldownEndTime - os.clock()), COOLDOWN_DURATION
+			end
+		else
+			return function() end
+		end
+	end
+})
+return GrappleAbility
+
+
+========================================
+
+PATH: StarterPlayer.StarterPlayerScripts.Client.Abilities.SlideAbility
+
+TYPE: ModuleScript
+
+========================================
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local player = Players.LocalPlayer
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Modules = Shared:WaitForChild("Modules")
+local StatsCalculator = require(Modules:WaitForChild("StatsCalculator"))
+local AbilityFX = require(script.Parent:WaitForChild("AbilityFX"))
+
+local SlideAbility = {}
+
+local isSliding = false
+local slideConn = nil
+local jumpConn = nil
+local slideElapsed = 0
+local slideMaxDur = 1.8
+local finishCallback = nil
+
+function SlideAbility.IsActive()
+	return isSliding
+end
+
+function SlideAbility.GetRemaining()
+	if not isSliding then return 0, slideMaxDur end
+	return math.max(0, slideMaxDur - slideElapsed), slideMaxDur
+end
+
+function SlideAbility.Stop(applyCooldown)
+	if not isSliding then return end
+	isSliding = false
+
+	if slideConn then
+		slideConn:Disconnect()
+		slideConn = nil
+	end
+	if jumpConn then
+		jumpConn:Disconnect()
+		jumpConn = nil
+	end
+
+	player:SetAttribute("IsSliding", false)
+
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if hum and hum.Health > 0 then
+		hum.WalkSpeed = StatsCalculator.CalculateWalkSpeed(player, player:GetAttribute("IsRunning") == true)
+	end
+
+	if finishCallback then
+		local cb = finishCallback
+		finishCallback = nil
+		if applyCooldown ~= false then
+			cb()
+		end
+	end
+end
+
+function SlideAbility.Start(abilityCfg, onFinish)
+	if isSliding then return false end
+
+	local char = player.Character
+	if not char then return false end
+	local root = char:FindFirstChild("HumanoidRootPart")
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	if not root or not hum or hum.Health <= 0 then return false end
+
+	slideMaxDur = (abilityCfg and abilityCfg.MaxDuration) or 1.8
+	local speedMult = (abilityCfg and abilityCfg.SlideSpeedMultiplier) or 1.82
+	local initialSlideSpeed = StatsCalculator.GetRunSpeed(player) * speedMult
+
+	local slideDir = hum.MoveDirection
+	if slideDir.Magnitude < 0.05 then
+		local look = root.CFrame.LookVector
+		slideDir = Vector3.new(look.X, 0, look.Z)
+	end
+	if slideDir.Magnitude > 0.001 then
+		slideDir = slideDir.Unit
+	else
+		slideDir = Vector3.new(0, 0, -1)
+	end
+
+	isSliding = true
+	slideElapsed = 0
+	finishCallback = onFinish
+	player:SetAttribute("IsSliding", true)
+
+	AbilityFX.PlaySlideFX(char)
+
+	-- Прыжок отменяет слайд без дополнительного буста прыжка и запускает КД 4с
+	jumpConn = UserInputService.InputBegan:Connect(function(input, gp)
+		if gp then return end
+		if input.KeyCode == Enum.KeyCode.Space and isSliding then
+			SlideAbility.Stop(true)
+		end
+	end)
+
+	slideConn = RunService.Heartbeat:Connect(function(dt)
+		slideElapsed += dt
+		if slideElapsed >= slideMaxDur or not root.Parent or hum.Health <= 0 then
+			SlideAbility.Stop(true)
+			return
+		end
+
+		local steer = hum.MoveDirection
+		if steer.Magnitude > 0.05 then
+			slideDir = slideDir:Lerp(steer.Unit, math.clamp(dt * 7, 0, 1)).Unit
+		end
+
+		local progress = slideElapsed / slideMaxDur
+		local decay = 1 - (progress ^ 1.6) * 0.35
+		local curSpeed = initialSlideSpeed * decay
+
+		-- Задаем и WalkSpeed, и движение, чтобы Humanoid на земле не тормозил слайд
+		hum.WalkSpeed = curSpeed
+		hum:Move(slideDir, false)
+
+		local curVel = root.AssemblyLinearVelocity
+		root.AssemblyLinearVelocity = Vector3.new(
+			slideDir.X * curSpeed,
+			curVel.Y,
+			slideDir.Z * curSpeed
+		)
+	end)
+
+	return true
+end
+
+
+-- SAFE_CANCEL_ALIASES
+SlideAbility.ForceCancel = SlideAbility.ForceCancel or SlideAbility.Cancel or SlideAbility.Stop or function() end
+SlideAbility.Cancel = SlideAbility.Cancel or SlideAbility.ForceCancel
+SlideAbility.Stop = SlideAbility.Stop or SlideAbility.ForceCancel
+
+return SlideAbility
+
+
+========================================
+
+PATH: StarterPlayer.StarterPlayerScripts.Client.Controllers.AbilityController
+
+TYPE: LocalScript
+
+========================================
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+
+local player = Players.LocalPlayer
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Modules = Shared:WaitForChild("Modules")
+local Remotes = Shared:WaitForChild("Remotes")
+
+local ClassConfig = require(Modules:WaitForChild("ClassConfig"))
+local StatsCalculator = require(Modules:WaitForChild("StatsCalculator"))
+
+local UseAbilityRemote = Remotes:WaitForChild("UseAbilityRemote")
+local AbilityFXRemote = Remotes:WaitForChild("AbilityFXRemote")
+local DebugSwitchClassRemote = Remotes:WaitForChild("DebugSwitchClassRemote")
+
+local ClientFolder = script.Parent.Parent
+local AbilitiesFolder = ClientFolder:WaitForChild("Abilities")
+
+local AbilityHUD = require(AbilitiesFolder:WaitForChild("AbilityHUD"))
+local AbilityFX = require(AbilitiesFolder:WaitForChild("AbilityFX"))
+local DashAbility = require(AbilitiesFolder:WaitForChild("DashAbility"))
+local SlideAbility = require(AbilitiesFolder:WaitForChild("SlideAbility"))
+local CoinFlipAbility = require(AbilitiesFolder:WaitForChild("CoinFlipAbility"))
+local GrappleAbility = require(AbilitiesFolder:WaitForChild("GrappleAbility"))
+
+	if AbilityHUD and AbilityHUD.Init then AbilityHUD.Init() end
+
+local cooldowns = { Primary = 0, Secondary = 0 }
+local activeTimers = { Primary = 0, Secondary = 0 }
+local grapplePressStartedAt = 0
+
+local function resetAllCooldownsAndAbilities()
+	if DashAbility.Stop then DashAbility.Stop() end
+	if SlideAbility and SlideAbility.Stop then SlideAbility.Stop(false) end
+	if GrappleAbility and GrappleAbility.Stop then GrappleAbility.Stop(false) end
+	cooldowns.Primary = 0
+	cooldowns.Secondary = 0
+	activeTimers.Primary = 0
+	activeTimers.Secondary = 0
+end
+
+local function getSlotConfig(slot)
+	local className = StatsCalculator.GetClassName(player)
+	local cfg = ClassConfig.GetClass(className)
+	if not cfg or not cfg.Abilities then return nil, className end
+	local index = (slot == "Primary") and 1 or 2
+	return cfg.Abilities[slot] or cfg.Abilities[index], className
+end
+
+local function triggerSlot(slot)
+	local now = os.clock()
+	local abilityCfg = getSlotConfig(slot)
+	if not abilityCfg then return end
+
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not hum or hum.Health <= 0 then return end
+
+	local aType = abilityCfg.Type
+
+	if aType == "Grapple" and GrappleAbility.IsActive() then
+		GrappleAbility.Stop(true)
+		return
+	end
+
+	if now < cooldowns[slot] then return end
+
+	if aType == "Dash" or aType == "EnhancedDash" then
+		local ok = DashAbility.Execute(abilityCfg, aType == "EnhancedDash")
+		if ok then
+			cooldowns[slot] = now + (abilityCfg.Cooldown or 3.0)
+			activeTimers[slot] = now + (abilityCfg.DashDuration or 0.35)
+			UseAbilityRemote:FireServer(slot)
+		end
+
+	elseif aType == "Slide" then
+		if SlideAbility.IsActive() then return end
+		local ok = SlideAbility.Start(abilityCfg, function()
+			cooldowns[slot] = os.clock() + (abilityCfg.Cooldown or 4.0)
+		end)
+		if ok then
+			UseAbilityRemote:FireServer(slot)
+		end
+
+	elseif aType == "Grapple" then
+		local started = GrappleAbility.Start(abilityCfg, function(applyCooldown)
+			if applyCooldown then
+				cooldowns[slot] = os.clock() + (abilityCfg.Cooldown or 2.0)
+			end
+		end)
+		if started then
+			grapplePressStartedAt = os.clock()
+			UseAbilityRemote:FireServer(slot)
+		end
+
+	elseif aType == "CoinFlip" then
+		cooldowns[slot] = now + (abilityCfg.Cooldown or 8.0)
+		UseAbilityRemote:FireServer(slot)
+		CoinFlipAbility.Execute(abilityCfg)
+	end
+end
+
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+	if gameProcessed then return end
+
+	if input.KeyCode == Enum.KeyCode.E then
+		triggerSlot("Primary")
+	elseif input.UserInputType == Enum.UserInputType.MouseButton1 then
+		local abilityCfg = getSlotConfig("Primary")
+		if abilityCfg and abilityCfg.Type == "Grapple" then
+			triggerSlot("Primary")
+		end
+	elseif input.KeyCode == Enum.KeyCode.Q then
+		triggerSlot("Secondary")
+	elseif input.KeyCode == Enum.KeyCode.One then
+		resetAllCooldownsAndAbilities()
+		DebugSwitchClassRemote:FireServer("Scout")
+	elseif input.KeyCode == Enum.KeyCode.Two then
+		resetAllCooldownsAndAbilities()
+		DebugSwitchClassRemote:FireServer("Runner")
+	elseif input.KeyCode == Enum.KeyCode.Three then
+		resetAllCooldownsAndAbilities()
+		DebugSwitchClassRemote:FireServer("Grappler")
+	elseif input.KeyCode == Enum.KeyCode.Four then
+		resetAllCooldownsAndAbilities()
+		DebugSwitchClassRemote:FireServer("Gambler")
+	end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+	if input.KeyCode == Enum.KeyCode.E or input.UserInputType == Enum.UserInputType.MouseButton1 then
+		-- Если игрок УДЕРЖИВАЛ кнопку дольше 0.25 сек, отпускание кнопки отцепляет крюк.
+		-- Если это был быстрый клик (< 0.25 сек), крюк остается закрепленным до повторного нажатия!
+		if GrappleAbility.IsActive() and (os.clock() - grapplePressStartedAt) > 0.25 then
+			GrappleAbility.Stop(true)
+		end
+	end
+end)
+
+AbilityFXRemote.OnClientEvent:Connect(function(sourcePlayer, fxType, payload)
+	if not sourcePlayer or not sourcePlayer.Character then return end
+
+	if fxType == "CoinFlipStart" then
+		AbilityFX.PlayCoinFlipStart(sourcePlayer.Character, payload)
+return
+elseif fxType == "CoinFlipResult" or fxType == "CoinFlip" then
+AbilityFX.PlayCoinFlipResult(sourcePlayer.Character, payload)
+return
+end
+if sourcePlayer == player then return end
+if fxType == "Dash" or fxType == "EnhancedDash" then
+AbilityFX.PlayDashFX(sourcePlayer.Character, fxType == "EnhancedDash")
+elseif fxType == "Slide" then
+AbilityFX.PlaySlideFX(sourcePlayer.Character)
+end
+end)
+RunService.RenderStepped:Connect(function()
+	local now = os.clock()
+	if AbilityHUD and AbilityHUD.UpdateHeader then AbilityHUD.UpdateHeader() end
+
+	for _, slot in ipairs({ "Primary", "Secondary" }) do
+		local abilityCfg = getSlotConfig(slot)
+		local remCD = math.max(0, cooldowns[slot] - now)
+		local isAct = false
+		local remDur = 0
+		local maxDur = 0
+
+		if abilityCfg then
+			if abilityCfg.Type == "Slide" and SlideAbility.IsActive() then
+				isAct = true
+				remDur, maxDur = SlideAbility.GetRemaining()
+			elseif abilityCfg.Type == "Grapple" then
+				local curEnergy, maxEnergy = GrappleAbility.GetEnergy()
+				if GrappleAbility.IsActive() or (curEnergy < maxEnergy and remCD <= 0) then
+					isAct = true
+					remDur, maxDur = GrappleAbility.GetRemaining()
+				end
+			elseif now < activeTimers[slot] then
+				isAct = true
+				remDur = activeTimers[slot] - now
+				maxDur = abilityCfg.DashDuration or 0.35
+			end
+		end
+
+		AbilityHUD.UpdateSlot(
+			slot,
+			abilityCfg,
+			remCD,
+			abilityCfg and abilityCfg.Cooldown or 1,
+			isAct,
+			remDur,
+			maxDur
+		)
+	end
+end)
+
+
+
+========================================
+
+PATH: StarterPlayer.StarterPlayerScripts.Client.Controllers.CameraController
+
+TYPE: LocalScript
+
+========================================
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
+
+local player = Players.LocalPlayer
+local camera = Workspace.CurrentCamera
+
+local MIN_ZOOM = 8
+local MAX_ZOOM = 16
+local DEFAULT_ZOOM = 11.5
+local SENSITIVITY = 0.0032
+
+local yaw = 0
+local pitch = -0.18
+local currentZoom = DEFAULT_ZOOM
+local isShiftLock = false
+local isRightMouseDown = false
+
+player:SetAttribute("ShiftLockEnabled", false)
+
+local playerGui = player:WaitForChild("PlayerGui")
+local oldGui = playerGui:FindFirstChild("ShiftLockUI")
+if oldGui then oldGui:Destroy() end
+
+local shiftGui = Instance.new("ScreenGui")
+shiftGui.Name = "ShiftLockUI"
+shiftGui.ResetOnSpawn = false
+shiftGui.IgnoreGuiInset = true
+shiftGui.Parent = playerGui
+
+local dot = Instance.new("Frame")
+dot.Name = "CrosshairDot"
+dot.Size = UDim2.fromOffset(6, 6)
+dot.AnchorPoint = Vector2.new(0.5, 0.5)
+dot.Position = UDim2.new(0.5, 0, 0.5, -18)
+dot.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+dot.BorderSizePixel = 0
+dot.Visible = false
+dot.Parent = shiftGui
+
+local dotCorner = Instance.new("UICorner")
+dotCorner.CornerRadius = UDim.new(1, 0)
+dotCorner.Parent = dot
+
+local dotStroke = Instance.new("UIStroke")
+dotStroke.Color = Color3.fromRGB(0, 0, 0)
+dotStroke.Thickness = 1.2
+dotStroke.Parent = dot
+
+local function setShiftLock(enabled: boolean)
+	isShiftLock = enabled
+	player:SetAttribute("ShiftLockEnabled", enabled)
+	dot.Visible = enabled
+	if enabled then
+		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
+		UserInputService.MouseIconEnabled = false
+	else
+		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+		UserInputService.MouseIconEnabled = true
+	end
+end
+
+setShiftLock(false)
+
+UserInputService.InputBegan:Connect(function(input: InputObject, gp: boolean)
+	if gp then return end
+	if input.KeyCode == Enum.KeyCode.LeftAlt then
+		setShiftLock(not isShiftLock)
+	elseif input.UserInputType == Enum.UserInputType.MouseButton2 then
+		isRightMouseDown = true
+		if not isShiftLock then
+			UserInputService.MouseBehavior = Enum.MouseBehavior.LockCurrentPosition
+		end
+	end
+end)
+
+UserInputService.InputEnded:Connect(function(input: InputObject)
+	if input.UserInputType == Enum.UserInputType.MouseButton2 then
+		isRightMouseDown = false
+		if not isShiftLock then
+			UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+		end
+	end
+end)
+
+UserInputService.InputChanged:Connect(function(input: InputObject, gp: boolean)
+	if input.UserInputType == Enum.UserInputType.MouseMovement then
+		if isShiftLock or isRightMouseDown then
+			yaw -= input.Delta.X * SENSITIVITY
+			pitch = math.clamp(pitch - input.Delta.Y * SENSITIVITY, math.rad(-75), math.rad(70))
+		end
+	elseif input.UserInputType == Enum.UserInputType.MouseWheel and not gp then
+		currentZoom = math.clamp(currentZoom - input.Position.Z * 1.2, MIN_ZOOM, MAX_ZOOM)
+	end
+end)
+
+RunService:BindToRenderStep("CustomThirdPersonCamera", Enum.RenderPriority.Camera.Value + 1, function()
+	local char = player.Character
+	if not char then return end
+	local root = char:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	if not root or not hum then return end
+
+	camera.CameraType = Enum.CameraType.Scriptable
+
+	if isShiftLock then
+		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
+		UserInputService.MouseIconEnabled = false
+	end
+
+	local isSliding = char:GetAttribute("IsSliding") == true
+	local isGrappling = char:GetAttribute("IsGrappling") == true
+
+	-- Поворот персонажа вместе с камерой при ShiftLock или зажатом ПКМ (кроме слайда и раскачки на крюке)
+	if (isShiftLock or isRightMouseDown) and not isSliding and not isGrappling then
+		hum.AutoRotate = false
+		local lookVec = Vector3.new(-math.sin(yaw), 0, -math.cos(yaw))
+		if lookVec.Magnitude > 0.001 then
+			root.CFrame = CFrame.lookAt(root.Position, root.Position + lookVec)
+		end
+	else
+		if not isSliding and not isGrappling then
+			hum.AutoRotate = true
+		end
+	end
+
+	local camRot = CFrame.Angles(0, yaw, 0) * CFrame.Angles(pitch, 0, 0)
+	local shoulderOffset = if isShiftLock then Vector3.new(1.65, 0, 0) else Vector3.new(0, 0, 0)
+	local focusPos = root.Position + Vector3.new(0, 1.65, 0) + hum.CameraOffset + (camRot:VectorToWorldSpace(shoulderOffset))
+
+	local desiredPos = focusPos + (camRot.LookVector * -currentZoom)
+
+	local rayParams = RaycastParams.new()
+	rayParams.FilterType = Enum.RaycastFilterType.Exclude
+	rayParams.FilterDescendantsInstances = { char }
+
+	local dir = desiredPos - focusPos
+	local hit = Workspace:Raycast(focusPos, dir, rayParams)
+	local finalPos = if hit then (focusPos + dir.Unit * math.max(1.5, (hit.Position - focusPos).Magnitude - 0.35)) else desiredPos
+
+	camera.CFrame = CFrame.lookAt(finalPos, focusPos + camRot.LookVector * 50)
+end)
+
+
+
+========================================
+
+PATH: StarterPlayer.StarterPlayerScripts.Client.Controllers.MovementController
+
+TYPE: LocalScript
+
+========================================
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+
+local player = Players.LocalPlayer
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Modules = Shared:WaitForChild("Modules")
+local Remotes = Shared:WaitForChild("Remotes")
+
+local StatsCalculator = require(Modules:WaitForChild("StatsCalculator"))
+local ToggleRunRemote = Remotes:WaitForChild("ToggleRunRemote")
+
+local isRunning = false
+local jumpsUsed = 0
+local lastJumpTime = 0
+
+local function updateLocalMovementStats()
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not hum or hum.Health <= 0 then return end
+
+	if player:GetAttribute("IsDashing") or player:GetAttribute("IsSliding") or player:GetAttribute("IsGrappling") then
+		return
+	end
+
+	hum.WalkSpeed = StatsCalculator.CalculateWalkSpeed(player, isRunning)
+	hum.UseJumpPower = true
+	hum.JumpPower = StatsCalculator.GetJumpPower(player)
+end
+
+local function bindCharacter(char)
+	local hum = char:WaitForChild("Humanoid", 10)
+	if not hum then return end
+
+	jumpsUsed = 0
+	updateLocalMovementStats()
+
+	hum.StateChanged:Connect(function(_, newState)
+		if newState == Enum.HumanoidStateType.Landed
+			or newState == Enum.HumanoidStateType.Running
+			or newState == Enum.HumanoidStateType.RunningNoPhysics
+		then
+			jumpsUsed = 0
+		elseif newState == Enum.HumanoidStateType.Jumping then
+			jumpsUsed = math.max(1, jumpsUsed)
+		end
+	end)
+end
+
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+	if gameProcessed then return end
+
+	if input.KeyCode == Enum.KeyCode.LeftShift then
+		isRunning = not isRunning
+		player:SetAttribute("IsRunning", isRunning)
+		ToggleRunRemote:FireServer(isRunning)
+		updateLocalMovementStats()
+
+	elseif input.KeyCode == Enum.KeyCode.Space then
+		if player:GetAttribute("IsGrappling") or player:GetAttribute("IsSliding") then
+			return
+		end
+
+		local char = player.Character
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		local root = char and char:FindFirstChild("HumanoidRootPart")
+		if not hum or not root or hum.Health <= 0 then return end
+
+		local state = hum:GetState()
+		local inAir = (state == Enum.HumanoidStateType.Freefall or state == Enum.HumanoidStateType.Jumping)
+		local maxJumps = StatsCalculator.GetMaxJumps(player)
+
+		if inAir and jumpsUsed >= 1 and jumpsUsed < maxJumps and (os.clock() - lastJumpTime) > 0.16 then
+			jumpsUsed += 1
+			lastJumpTime = os.clock()
+
+			local jp = StatsCalculator.GetJumpPower(player)
+			local vel = root.AssemblyLinearVelocity
+			root.AssemblyLinearVelocity = Vector3.new(vel.X, jp, vel.Z)
+			player:SetAttribute("FlipTrigger", (player:GetAttribute("FlipTrigger") or 0) + 1)
+		end
+	end
+end)
+
+player.AttributeChanged:Connect(function()
+	isRunning = player:GetAttribute("IsRunning") == true
+	updateLocalMovementStats()
+end)
+
+RunService.Heartbeat:Connect(function()
+	updateLocalMovementStats()
+end)
+
+if player.Character then
+	task.spawn(bindCharacter, player.Character)
+end
+player.CharacterAdded:Connect(bindCharacter)
+
+
+
+========================================
+
+PATH: StarterPlayer.StarterPlayerScripts.Client.Controllers.R6Animator
+
+TYPE: LocalScript
+
+========================================
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+
+local player = Players.LocalPlayer
+
+-- Базовые матрицы R6:
+-- Для RootJoint/Neck: Local X = Left, Local Y = Back, Local Z = Up
+-- (+Pitch вокруг X = наклон ВПЕРЕД, -Pitch вокруг X = наклон НАЗАД)
+local baseRootC0 = CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-90), 0, math.rad(180))
+local baseNeckC0 = CFrame.new(0, 1, 0) * CFrame.Angles(math.rad(-90), 0, math.rad(180))
+local baseRShoulderC0 = CFrame.new(1, 0.5, 0) * CFrame.Angles(0, math.rad(90), 0)
+local baseLShoulderC0 = CFrame.new(-1, 0.5, 0) * CFrame.Angles(0, math.rad(-90), 0)
+local baseRHipC0 = CFrame.new(1, -1, 0) * CFrame.Angles(0, math.rad(90), 0)
+local baseLHipC0 = CFrame.new(-1, -1, 0) * CFrame.Angles(0, math.rad(-90), 0)
+
+local joints = nil
+local humanoid = nil
+local rootPart = nil
+
+local animClock = 0
+local airClock = 0
+local flipElapsed = 10
+local FLIP_DURATION = 0.42
+local lastFlipTrigger = 0
+
+-- Постановка плеч и бедер R6:
+-- swingDeg > 0 = мах ВПЕРЕД, swingDeg < 0 = мах НАЗАД
+-- outwardDeg > 0 = отведение конечности В СТОРОНУ от корпуса
+local function poseJoint(joint, baseC0, side, swingDeg, outwardDeg, twistDeg, offsetVec, alpha)
+	if not joint then return end
+	local s = math.rad((swingDeg or 0) * side)
+	local r = -math.rad(outwardDeg or 0)
+	local y = math.rad((twistDeg or 0) * side)
+	local target = baseC0
+	if offsetVec then
+		target = target * CFrame.new(offsetVec)
+	end
+	target = target * CFrame.Angles(r, y, s)
+	joint.C0 = joint.C0:Lerp(target, alpha)
+end
+
+local function disableDefaultAnimations(char, hum)
+	local animate = char:FindFirstChild("Animate")
+	if animate then
+		animate.Disabled = true
+		animate:Destroy()
+	end
+
+	local animator = hum:FindFirstChildOfClass("Animator")
+	if animator then
+		for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
+			track:Stop(0)
+		end
+		animator.AnimationPlayed:Connect(function(track)
+			track:Stop(0)
+		end)
+	end
+end
+
+local function setupCharacter(char)
+	humanoid = char:WaitForChild("Humanoid", 10)
+	rootPart = char:WaitForChild("HumanoidRootPart", 10)
+	local torso = char:WaitForChild("Torso", 10)
+	if not humanoid or not rootPart or not torso then return end
+
+	disableDefaultAnimations(char, humanoid)
+
+	joints = {
+		RootJoint = rootPart:WaitForChild("RootJoint", 5),
+		Neck = torso:WaitForChild("Neck", 5),
+		RightShoulder = torso:WaitForChild("Right Shoulder", 5),
+		LeftShoulder = torso:WaitForChild("Left Shoulder", 5),
+		RightHip = torso:WaitForChild("Right Hip", 5),
+		LeftHip = torso:WaitForChild("Left Hip", 5),
+	}
+
+	for _, j in pairs(joints) do
+		if j then
+			j.DesiredAngle = 0
+			j.CurrentAngle = 0
+			j.MaxVelocity = 0
+		end
+	end
+end
+
+player.AttributeChanged:Connect(function(attr)
+	if attr == "FlipTrigger" then
+		local val = player:GetAttribute("FlipTrigger") or 0
+		if val ~= lastFlipTrigger then
+			lastFlipTrigger = val
+			flipElapsed = 0
+		end
+	end
+end)
+
+RunService.RenderStepped:Connect(function(dt)
+	if not joints or not humanoid or not rootPart or humanoid.Health <= 0 then
+		return
+	end
+
+	for _, j in pairs(joints) do
+		if j then
+			j.DesiredAngle = 0
+			j.CurrentAngle = 0
+			j.Transform = CFrame.identity
+		end
+	end
+
+	local alpha = math.clamp(dt * 18, 0, 1)
+	local vel = rootPart.AssemblyLinearVelocity
+	local localVel = rootPart.CFrame:VectorToObjectSpace(vel)
+	local horizSpeed = Vector3.new(vel.X, 0, vel.Z).Magnitude
+
+	local isDashing = player:GetAttribute("IsDashing") == true
+	local isSliding = player:GetAttribute("IsSliding") == true
+	local isGrappling = player:GetAttribute("IsGrappling") == true
+	local isRunning = player:GetAttribute("IsRunning") == true
+
+	local state = humanoid:GetState()
+	local inAir = (state == Enum.HumanoidStateType.Freefall
+		or state == Enum.HumanoidStateType.Jumping
+		or state == Enum.HumanoidStateType.Physics)
+
+	if flipElapsed < FLIP_DURATION then
+		flipElapsed += dt
+	end
+
+	-- 1. ПЕРЕДНЕЕ САЛЬТО 360° (Double / Triple Jump)
+	if flipElapsed < FLIP_DURATION then
+		local progress = math.clamp(flipElapsed / FLIP_DURATION, 0, 1)
+		local pitch = math.rad(progress * 360) -- +360 = кувырок вперед
+		joints.RootJoint.C0 = baseRootC0 * CFrame.Angles(pitch, 0, 0)
+		joints.Neck.C0 = joints.Neck.C0:Lerp(baseNeckC0 * CFrame.Angles(math.rad(-12), 0, 0), alpha)
+
+		poseJoint(joints.RightShoulder, baseRShoulderC0, 1, 45, 16, 0, nil, alpha)
+		poseJoint(joints.LeftShoulder, baseLShoulderC0, -1, 45, 16, 0, nil, alpha)
+		poseJoint(joints.RightHip, baseRHipC0, 1, 55, 6, 0, Vector3.new(0, 0.28, 0), alpha)
+		poseJoint(joints.LeftHip, baseLHipC0, -1, 55, 6, 0, Vector3.new(0, 0.28, 0), alpha)
+		return
+	end
+
+	-- 2. ПОДКАТ / СЛАЙД НОГАМИ ВПЕРЕД (Runner Slide)
+	if isSliding then
+		-- -42° = откидывание корпуса назад (ногами вперед), -1.25 по Z = приседание к земле
+		local targetRoot = baseRootC0
+			* CFrame.new(0, -0.2, -1.25)
+			* CFrame.Angles(math.rad(-42), 0, math.rad(-12))
+		joints.RootJoint.C0 = joints.RootJoint.C0:Lerp(targetRoot, alpha)
+		joints.Neck.C0 = joints.Neck.C0:Lerp(baseNeckC0 * CFrame.Angles(math.rad(34), 0, math.rad(12)), alpha)
+
+		poseJoint(joints.RightShoulder, baseRShoulderC0, 1, -28, 26, 0, nil, alpha)
+		poseJoint(joints.LeftShoulder, baseLShoulderC0, -1, 32, 26, 0, nil, alpha)
+		poseJoint(joints.RightHip, baseRHipC0, 1, 68, 8, 0, Vector3.new(0, 0.1, 0), alpha)
+		poseJoint(joints.LeftHip, baseLHipC0, -1, -35, 12, 0, Vector3.new(0, 0.25, 0), alpha)
+		return
+	end
+
+	-- 3. РЫВОК ВПЕРЕД (Scout / Gambler Dash)
+	if isDashing then
+		-- +26° = стремительный наклон корпуса вперед
+		local targetRoot = baseRootC0
+			* CFrame.new(0, 0, -0.18)
+			* CFrame.Angles(math.rad(26), 0, 0)
+		joints.RootJoint.C0 = joints.RootJoint.C0:Lerp(targetRoot, alpha)
+		joints.Neck.C0 = joints.Neck.C0:Lerp(baseNeckC0 * CFrame.Angles(math.rad(-20), 0, 0), alpha)
+
+		poseJoint(joints.RightShoulder, baseRShoulderC0, 1, -62, 18, 0, nil, alpha)
+		poseJoint(joints.LeftShoulder, baseLShoulderC0, -1, -62, 18, 0, nil, alpha)
+		poseJoint(joints.RightHip, baseRHipC0, 1, 46, 5, 0, Vector3.new(0, 0.22, 0), alpha)
+		poseJoint(joints.LeftHip, baseLHipC0, -1, -50, 5, 0, nil, alpha)
+		return
+	end
+
+	-- 4. ПОЛЕТ НА КРЮКЕ (Grappler) — кисти сведены вплотную друг к другу на тросе
+	if isGrappling then
+		local forwardLean = math.clamp(horizSpeed / 110, 0, 1) * 14
+		local sideLean = math.clamp(-localVel.X / 55, -1, 1) * 12
+		local targetRoot = baseRootC0 * CFrame.Angles(math.rad(forwardLean), math.rad(sideLean), 0)
+		joints.RootJoint.C0 = joints.RootJoint.C0:Lerp(targetRoot, alpha)
+		joints.Neck.C0 = joints.Neck.C0:Lerp(baseNeckC0 * CFrame.Angles(math.rad(-18), 0, 0), alpha)
+
+		-- Увеличен угол сведения (46°) и сдвиг к центру груди (-0.30), чтобы кисти упирались друг в друга
+		poseJoint(joints.RightShoulder, baseRShoulderC0, 1, 138, 46, -22, Vector3.new(0.22, 0.08, -0.30), alpha)
+		poseJoint(joints.LeftShoulder, baseLShoulderC0, -1, 138, 46, -22, Vector3.new(0.22, 0.08, -0.30), alpha)
+		poseJoint(joints.RightHip, baseRHipC0, 1, 24, 6, 0, Vector3.new(0, 0.14, 0), alpha)
+		poseJoint(joints.LeftHip, baseLHipC0, -1, -18, 6, 0, nil, alpha)
+		return
+	end
+
+	-- 5. ПРЫЖОК И ПАДЕНИЕ В ВОЗДУХЕ
+	if inAir then
+		airClock += dt
+		if vel.Y > 2 then
+			-- Подъем вверх
+			local targetRoot = baseRootC0 * CFrame.Angles(math.rad(6), 0, 0)
+			joints.RootJoint.C0 = joints.RootJoint.C0:Lerp(targetRoot, alpha)
+			joints.Neck.C0 = joints.Neck.C0:Lerp(baseNeckC0 * CFrame.Angles(math.rad(-8), 0, 0), alpha)
+
+			poseJoint(joints.RightShoulder, baseRShoulderC0, 1, 36, 16, 0, nil, alpha)
+			poseJoint(joints.LeftShoulder, baseLShoulderC0, -1, -24, 16, 0, nil, alpha)
+			poseJoint(joints.RightHip, baseRHipC0, 1, 40, 5, 0, Vector3.new(0, 0.22, 0), alpha)
+			poseJoint(joints.LeftHip, baseLHipC0, -1, -28, 5, 0, nil, alpha)
+		else
+			-- Свободное падение
+			local sway = math.sin(airClock * 8) * 7
+			local targetRoot = baseRootC0 * CFrame.Angles(math.rad(10), 0, 0)
+			joints.RootJoint.C0 = joints.RootJoint.C0:Lerp(targetRoot, alpha)
+			joints.Neck.C0 = joints.Neck.C0:Lerp(baseNeckC0 * CFrame.Angles(math.rad(-12), 0, 0), alpha)
+
+			poseJoint(joints.RightShoulder, baseRShoulderC0, 1, 16 + sway, 28, 0, nil, alpha)
+			poseJoint(joints.LeftShoulder, baseLShoulderC0, -1, 16 - sway, 28, 0, nil, alpha)
+			poseJoint(joints.RightHip, baseRHipC0, 1, 26, 8, 0, Vector3.new(0, 0.18, 0), alpha)
+			poseJoint(joints.LeftHip, baseLHipC0, -1, -18, 8, 0, nil, alpha)
+		end
+		return
+	end
+
+	airClock = 0
+
+	-- 6. ХОДЬБА И БЕГ НА ЗЕМЛЕ (с подъемом стоп и наклоном корпуса ВПЕРЕД)
+	if horizSpeed > 1.0 then
+		local speedFactor = math.clamp(horizSpeed / 24, 0.45, 2.0)
+		local freq = isRunning and 11.0 or 7.8
+		animClock += dt * freq * (0.65 + speedFactor * 0.35)
+
+		local s = math.sin(animClock)
+		local c = math.cos(animClock)
+
+		-- Вертикальное покачивание (2 раза за полный цикл шага)
+		local bounce = math.cos(animClock * 2) * (isRunning and 0.12 or 0.05)
+
+		-- Наклон вперед (+13° при беге, +5° при ходьбе) и боковой наклон при стрейфе
+		local forwardLean = isRunning and 13 or 5
+		local strafeRoll = math.clamp(-localVel.X / 20, -1, 1) * (isRunning and 8 or 4)
+		local torsoTwist = -s * (isRunning and 9 or 5)
+
+		local targetRoot = baseRootC0
+			* CFrame.new(0, 0, bounce)
+			* CFrame.Angles(math.rad(forwardLean), math.rad(strafeRoll), math.rad(torsoTwist))
+		joints.RootJoint.C0 = joints.RootJoint.C0:Lerp(targetRoot, alpha)
+
+		local targetNeck = baseNeckC0
+			* CFrame.Angles(math.rad(-forwardLean * 0.7), 0, math.rad(-torsoTwist * 0.7))
+		joints.Neck.C0 = joints.Neck.C0:Lerp(targetNeck, alpha)
+
+		local armAmp = isRunning and 56 or 32
+		local legAmp = isRunning and 50 or 30
+		local armOut = isRunning and 9 or 5
+
+		-- Подъем ноги вверх при переносе вперед, чтобы ноги не чертили по полу
+		local liftR = math.max(0, c) * (isRunning and 0.22 or 0.11)
+		local liftL = math.max(0, -c) * (isRunning and 0.22 or 0.11)
+
+		poseJoint(joints.RightShoulder, baseRShoulderC0, 1, -s * armAmp, armOut, 0, nil, alpha)
+		poseJoint(joints.LeftShoulder, baseLShoulderC0, -1, s * armAmp, armOut, 0, nil, alpha)
+		poseJoint(joints.RightHip, baseRHipC0, 1, s * legAmp, 3, 0, Vector3.new(0, liftR, 0), alpha)
+		poseJoint(joints.LeftHip, baseLHipC0, -1, -s * legAmp, 3, 0, Vector3.new(0, liftL, 0), alpha)
+	else
+		-- 7. ПОКОЙ (IDLE)
+		animClock += dt * 2.0
+		local b = math.sin(animClock)
+
+		local targetRoot = baseRootC0 * CFrame.new(0, 0, b * 0.035)
+		joints.RootJoint.C0 = joints.RootJoint.C0:Lerp(targetRoot, alpha)
+		joints.Neck.C0 = joints.Neck.C0:Lerp(baseNeckC0 * CFrame.Angles(math.rad(-b * 1.5), 0, 0), alpha)
+
+		poseJoint(joints.RightShoulder, baseRShoulderC0, 1, b * 2.5, 5, 0, nil, alpha)
+		poseJoint(joints.LeftShoulder, baseLShoulderC0, -1, -b * 2.5, 5, 0, nil, alpha)
+		poseJoint(joints.RightHip, baseRHipC0, 1, 0, 2.5, 0, nil, alpha)
+		poseJoint(joints.LeftHip, baseLHipC0, -1, 0, 2.5, 0, nil, alpha)
+	end
+end)
+
+if player.Character then
+	task.spawn(setupCharacter, player.Character)
+end
+player.CharacterAdded:Connect(setupCharacter)
+
+
+
+========================================
+
+PATH: Workspace.Rig.Animate
+
+TYPE: LocalScript
+
+========================================
+
+-- humanoidAnimatePlayEmote.lua
+
+local Figure = script.Parent
+local Torso = Figure:WaitForChild("Torso")
+local RightShoulder = Torso:WaitForChild("Right Shoulder")
+local LeftShoulder = Torso:WaitForChild("Left Shoulder")
+local RightHip = Torso:WaitForChild("Right Hip")
+local LeftHip = Torso:WaitForChild("Left Hip")
+local Neck = Torso:WaitForChild("Neck")
+local Humanoid = Figure:WaitForChild("Humanoid")
+local pose = "Standing"
+
+local FFlagUserAnimateRemoveEmoteChatHook
+do
+	local success, result = pcall(function()
+		return UserSettings():IsUserFeatureEnabled("UserAnimateRemoveEmoteChatHook")
+	end)
+	FFlagUserAnimateRemoveEmoteChatHook = success and result
+end
+
+local EMOTE_TRANSITION_TIME = 0.1
+
+local function getRigScale()
+	return Figure:GetScale()
+end
+
+local currentAnim = ""
+local currentAnimInstance = nil
+local currentAnimTrack = nil
+local currentAnimKeyframeHandler = nil
+local currentAnimSpeed = 1.0
+local animTable = {}
+local animNames = { 
+	idle = 	{	
+				{ id = "http://www.roblox.com/asset/?id=180435571", weight = 9 },
+				{ id = "http://www.roblox.com/asset/?id=180435792", weight = 1 }
+			},
+	walk = 	{ 	
+				{ id = "http://www.roblox.com/asset/?id=180426354", weight = 10 } 
+			}, 
+	run = 	{
+				{ id = "run.xml", weight = 10 } 
+			}, 
+	jump = 	{
+				{ id = "http://www.roblox.com/asset/?id=125750702", weight = 10 } 
+			}, 
+	fall = 	{
+				{ id = "http://www.roblox.com/asset/?id=180436148", weight = 10 } 
+			}, 
+	climb = {
+				{ id = "http://www.roblox.com/asset/?id=180436334", weight = 10 } 
+			}, 
+	sit = 	{
+				{ id = "http://www.roblox.com/asset/?id=178130996", weight = 10 } 
+			},	
+	toolnone = {
+				{ id = "http://www.roblox.com/asset/?id=182393478", weight = 10 } 
+			},
+	toolslash = {
+				{ id = "http://www.roblox.com/asset/?id=129967390", weight = 10 } 
+--				{ id = "slash.xml", weight = 10 } 
+			},
+	toollunge = {
+				{ id = "http://www.roblox.com/asset/?id=129967478", weight = 10 } 
+			},
+	wave = {
+				{ id = "http://www.roblox.com/asset/?id=128777973", weight = 10 } 
+			},
+	point = {
+				{ id = "http://www.roblox.com/asset/?id=128853357", weight = 10 } 
+			},
+	dance1 = {
+				{ id = "http://www.roblox.com/asset/?id=182435998", weight = 10 }, 
+				{ id = "http://www.roblox.com/asset/?id=182491037", weight = 10 }, 
+				{ id = "http://www.roblox.com/asset/?id=182491065", weight = 10 } 
+			},
+	dance2 = {
+				{ id = "http://www.roblox.com/asset/?id=182436842", weight = 10 }, 
+				{ id = "http://www.roblox.com/asset/?id=182491248", weight = 10 }, 
+				{ id = "http://www.roblox.com/asset/?id=182491277", weight = 10 } 
+			},
+	dance3 = {
+				{ id = "http://www.roblox.com/asset/?id=182436935", weight = 10 }, 
+				{ id = "http://www.roblox.com/asset/?id=182491368", weight = 10 }, 
+				{ id = "http://www.roblox.com/asset/?id=182491423", weight = 10 } 
+			},
+	laugh = {
+				{ id = "http://www.roblox.com/asset/?id=129423131", weight = 10 } 
+			},
+	cheer = {
+				{ id = "http://www.roblox.com/asset/?id=129423030", weight = 10 } 
+			},
+}
+local dances = {"dance1", "dance2", "dance3"}
+
+-- Existance in this list signifies that it is an emote, the value indicates if it is a looping emote
+local emoteNames = { wave = false, point = false, dance1 = true, dance2 = true, dance3 = true, laugh = false, cheer = false}
+
+function configureAnimationSet(name, fileList)
+	if (animTable[name] ~= nil) then
+		for _, connection in pairs(animTable[name].connections) do
+			connection:disconnect()
+		end
+	end
+	animTable[name] = {}
+	animTable[name].count = 0
+	animTable[name].totalWeight = 0	
+	animTable[name].connections = {}
+
+	-- check for config values
+	local config = script:FindFirstChild(name)
+	if (config ~= nil) then
+--		print("Loading anims " .. name)
+		table.insert(animTable[name].connections, config.ChildAdded:connect(function(child) configureAnimationSet(name, fileList) end))
+		table.insert(animTable[name].connections, config.ChildRemoved:connect(function(child) configureAnimationSet(name, fileList) end))
+		local idx = 1
+		for _, childPart in pairs(config:GetChildren()) do
+			if (childPart:IsA("Animation")) then
+				table.insert(animTable[name].connections, childPart.Changed:connect(function(property) configureAnimationSet(name, fileList) end))
+				animTable[name][idx] = {}
+				animTable[name][idx].anim = childPart
+				local weightObject = childPart:FindFirstChild("Weight")
+				if (weightObject == nil) then
+					animTable[name][idx].weight = 1
+				else
+					animTable[name][idx].weight = weightObject.Value
+				end
+				animTable[name].count = animTable[name].count + 1
+				animTable[name].totalWeight = animTable[name].totalWeight + animTable[name][idx].weight
+	--			print(name .. " [" .. idx .. "] " .. animTable[name][idx].anim.AnimationId .. " (" .. animTable[name][idx].weight .. ")")
+				idx = idx + 1
+			end
+		end
+	end
+
+	-- fallback to defaults
+	if (animTable[name].count <= 0) then
+		for idx, anim in pairs(fileList) do
+			animTable[name][idx] = {}
+			animTable[name][idx].anim = Instance.new("Animation")
+			animTable[name][idx].anim.Name = name
+			animTable[name][idx].anim.AnimationId = anim.id
+			animTable[name][idx].weight = anim.weight
+			animTable[name].count = animTable[name].count + 1
+			animTable[name].totalWeight = animTable[name].totalWeight + anim.weight
+--			print(name .. " [" .. idx .. "] " .. anim.id .. " (" .. anim.weight .. ")")
+		end
+	end
+end
+
+-- Setup animation objects
+function scriptChildModified(child)
+	local fileList = animNames[child.Name]
+	if (fileList ~= nil) then
+		configureAnimationSet(child.Name, fileList)
+	end	
+end
+
+script.ChildAdded:connect(scriptChildModified)
+script.ChildRemoved:connect(scriptChildModified)
+
+-- Clear any existing animation tracks
+-- Fixes issue with characters that are moved in and out of the Workspace accumulating tracks
+local animator = if Humanoid then Humanoid:FindFirstChildOfClass("Animator") else nil
+if animator then
+	local animTracks = animator:GetPlayingAnimationTracks()
+	for i,track in ipairs(animTracks) do
+		track:Stop(0)
+		track:Destroy()
+	end
+end
+
+
+for name, fileList in pairs(animNames) do 
+	configureAnimationSet(name, fileList)
+end	
+
+-- ANIMATION
+
+-- declarations
+local toolAnim = "None"
+local toolAnimTime = 0
+
+local jumpAnimTime = 0
+local jumpAnimDuration = 0.3
+
+local toolTransitionTime = 0.1
+local fallTransitionTime = 0.3
+local jumpMaxLimbVelocity = 0.75
+
+-- functions
+
+function stopAllAnimations()
+	local oldAnim = currentAnim
+
+	-- return to idle if finishing an emote
+	if (emoteNames[oldAnim] ~= nil and emoteNames[oldAnim] == false) then
+		oldAnim = "idle"
+	end
+
+	currentAnim = ""
+	currentAnimInstance = nil
+	if (currentAnimKeyframeHandler ~= nil) then
+		currentAnimKeyframeHandler:disconnect()
+	end
+
+	if (currentAnimTrack ~= nil) then
+		currentAnimTrack:Stop()
+		currentAnimTrack:Destroy()
+		currentAnimTrack = nil
+	end
+	return oldAnim
+end
+
+function setAnimationSpeed(speed)
+	if speed ~= currentAnimSpeed then
+		currentAnimSpeed = speed
+		currentAnimTrack:AdjustSpeed(currentAnimSpeed)
+	end
+end
+
+function keyFrameReachedFunc(frameName)
+	if (frameName == "End") then
+
+		local repeatAnim = currentAnim
+		-- return to idle if finishing an emote
+		if (emoteNames[repeatAnim] ~= nil and emoteNames[repeatAnim] == false) then
+			repeatAnim = "idle"
+		end
+		
+		local animSpeed = currentAnimSpeed
+		playAnimation(repeatAnim, 0.0, Humanoid)
+		setAnimationSpeed(animSpeed)
+	end
+end
+
+-- Preload animations
+function playAnimation(animName, transitionTime, humanoid) 
+		
+	local roll = math.random(1, animTable[animName].totalWeight) 
+	local origRoll = roll
+	local idx = 1
+	while (roll > animTable[animName][idx].weight) do
+		roll = roll - animTable[animName][idx].weight
+		idx = idx + 1
+	end
+--		print(animName .. " " .. idx .. " [" .. origRoll .. "]")
+	local anim = animTable[animName][idx].anim
+
+	-- switch animation		
+	if (anim ~= currentAnimInstance) then
+		
+		if (currentAnimTrack ~= nil) then
+			currentAnimTrack:Stop(transitionTime)
+			currentAnimTrack:Destroy()
+		end
+
+		currentAnimSpeed = 1.0
+	
+		-- load it to the humanoid; get AnimationTrack
+		currentAnimTrack = humanoid:LoadAnimation(anim)
+		currentAnimTrack.Priority = Enum.AnimationPriority.Core
+		 
+		-- play the animation
+		currentAnimTrack:Play(transitionTime)
+		currentAnim = animName
+		currentAnimInstance = anim
+
+		-- set up keyframe name triggers
+		if (currentAnimKeyframeHandler ~= nil) then
+			currentAnimKeyframeHandler:disconnect()
+		end
+		currentAnimKeyframeHandler = currentAnimTrack.KeyframeReached:connect(keyFrameReachedFunc)
+		
+	end
+
+end
+
+-------------------------------------------------------------------------------------------
+-------------------------------------------------------------------------------------------
+
+local toolAnimName = ""
+local toolAnimTrack = nil
+local toolAnimInstance = nil
+local currentToolAnimKeyframeHandler = nil
+
+function toolKeyFrameReachedFunc(frameName)
+	if (frameName == "End") then
+--		print("Keyframe : ".. frameName)	
+		playToolAnimation(toolAnimName, 0.0, Humanoid)
+	end
+end
+
+
+function playToolAnimation(animName, transitionTime, humanoid, priority)	 
+		
+		local roll = math.random(1, animTable[animName].totalWeight) 
+		local origRoll = roll
+		local idx = 1
+		while (roll > animTable[animName][idx].weight) do
+			roll = roll - animTable[animName][idx].weight
+			idx = idx + 1
+		end
+--		print(animName .. " * " .. idx .. " [" .. origRoll .. "]")
+		local anim = animTable[animName][idx].anim
+
+		if (toolAnimInstance ~= anim) then
+			
+			if (toolAnimTrack ~= nil) then
+				toolAnimTrack:Stop()
+				toolAnimTrack:Destroy()
+				transitionTime = 0
+			end
+					
+			-- load it to the humanoid; get AnimationTrack
+			toolAnimTrack = humanoid:LoadAnimation(anim)
+			if priority then
+				toolAnimTrack.Priority = priority
+			end
+			 
+			-- play the animation
+			toolAnimTrack:Play(transitionTime)
+			toolAnimName = animName
+			toolAnimInstance = anim
+
+			currentToolAnimKeyframeHandler = toolAnimTrack.KeyframeReached:connect(toolKeyFrameReachedFunc)
+		end
+end
+
+function stopToolAnimations()
+	local oldAnim = toolAnimName
+
+	if (currentToolAnimKeyframeHandler ~= nil) then
+		currentToolAnimKeyframeHandler:disconnect()
+	end
+
+	toolAnimName = ""
+	toolAnimInstance = nil
+	if (toolAnimTrack ~= nil) then
+		toolAnimTrack:Stop()
+		toolAnimTrack:Destroy()
+		toolAnimTrack = nil
+	end
+
+
+	return oldAnim
+end
+
+-------------------------------------------------------------------------------------------
+-------------------------------------------------------------------------------------------
+
+
+function onRunning(speed)
+	speed /= getRigScale()
+	
+	if speed > 0.01 then
+		playAnimation("walk", 0.1, Humanoid)
+		if currentAnimInstance and currentAnimInstance.AnimationId == "http://www.roblox.com/asset/?id=180426354" then
+			setAnimationSpeed(speed / 14.5)
+		end
+		pose = "Running"
+	else
+		if emoteNames[currentAnim] == nil then
+			playAnimation("idle", 0.1, Humanoid)
+			pose = "Standing"
+		end
+	end
+end
+
+function onDied()
+	pose = "Dead"
+end
+
+function onJumping()
+	playAnimation("jump", 0.1, Humanoid)
+	jumpAnimTime = jumpAnimDuration
+	pose = "Jumping"
+end
+
+function onClimbing(speed)
+	speed /= getRigScale()
+	
+	playAnimation("climb", 0.1, Humanoid)
+	setAnimationSpeed(speed / 12.0)
+	pose = "Climbing"
+end
+
+function onGettingUp()
+	pose = "GettingUp"
+end
+
+function onFreeFall()
+	if (jumpAnimTime <= 0) then
+		playAnimation("fall", fallTransitionTime, Humanoid)
+	end
+	pose = "FreeFall"
+end
+
+function onFallingDown()
+	pose = "FallingDown"
+end
+
+function onSeated()
+	pose = "Seated"
+end
+
+function onPlatformStanding()
+	pose = "PlatformStanding"
+end
+
+function onSwimming(speed)
+	if speed > 0 then
+		pose = "Running"
+	else
+		pose = "Standing"
+	end
+end
+
+function getTool()	
+	for _, kid in ipairs(Figure:GetChildren()) do
+		if kid.className == "Tool" then return kid end
+	end
+	return nil
+end
+
+function getToolAnim(tool)
+	for _, c in ipairs(tool:GetChildren()) do
+		if c.Name == "toolanim" and c.className == "StringValue" then
+			return c
+		end
+	end
+	return nil
+end
+
+function animateTool()
+	
+	if (toolAnim == "None") then
+		playToolAnimation("toolnone", toolTransitionTime, Humanoid, Enum.AnimationPriority.Idle)
+		return
+	end
+
+	if (toolAnim == "Slash") then
+		playToolAnimation("toolslash", 0, Humanoid, Enum.AnimationPriority.Action)
+		return
+	end
+
+	if (toolAnim == "Lunge") then
+		playToolAnimation("toollunge", 0, Humanoid, Enum.AnimationPriority.Action)
+		return
+	end
+end
+
+function moveSit()
+	RightShoulder.MaxVelocity = 0.15
+	LeftShoulder.MaxVelocity = 0.15
+	RightShoulder:SetDesiredAngle(3.14 /2)
+	LeftShoulder:SetDesiredAngle(-3.14 /2)
+	RightHip:SetDesiredAngle(3.14 /2)
+	LeftHip:SetDesiredAngle(-3.14 /2)
+end
+
+local lastTick = 0
+
+function move(time)
+	local amplitude = 1
+	local frequency = 1
+  	local deltaTime = time - lastTick
+  	lastTick = time
+
+	local climbFudge = 0
+	local setAngles = false
+
+  	if (jumpAnimTime > 0) then
+  		jumpAnimTime = jumpAnimTime - deltaTime
+  	end
+
+	if (pose == "FreeFall" and jumpAnimTime <= 0) then
+		playAnimation("fall", fallTransitionTime, Humanoid)
+	elseif (pose == "Seated") then
+		playAnimation("sit", 0.5, Humanoid)
+		return
+	elseif (pose == "Running") then
+		playAnimation("walk", 0.1, Humanoid)
+	elseif (pose == "Dead" or pose == "GettingUp" or pose == "FallingDown" or pose == "Seated" or pose == "PlatformStanding") then
+--		print("Wha " .. pose)
+		stopAllAnimations()
+		amplitude = 0.1
+		frequency = 1
+		setAngles = true
+	end
+
+	if (setAngles) then
+		local desiredAngle = amplitude * math.sin(time * frequency)
+
+		RightShoulder:SetDesiredAngle(desiredAngle + climbFudge)
+		LeftShoulder:SetDesiredAngle(desiredAngle - climbFudge)
+		RightHip:SetDesiredAngle(-desiredAngle)
+		LeftHip:SetDesiredAngle(-desiredAngle)
+	end
+
+	-- Tool Animation handling
+	local tool = getTool()
+	if tool and tool:FindFirstChild("Handle") then
+	
+		local animStringValueObject = getToolAnim(tool)
+
+		if animStringValueObject then
+			toolAnim = animStringValueObject.Value
+			-- message recieved, delete StringValue
+			animStringValueObject.Parent = nil
+			toolAnimTime = time + .3
+		end
+
+		if time > toolAnimTime then
+			toolAnimTime = 0
+			toolAnim = "None"
+		end
+
+		animateTool()		
+	else
+		stopToolAnimations()
+		toolAnim = "None"
+		toolAnimInstance = nil
+		toolAnimTime = 0
+	end
+end
+
+-- connect events
+Humanoid.Died:connect(onDied)
+Humanoid.Running:connect(onRunning)
+Humanoid.Jumping:connect(onJumping)
+Humanoid.Climbing:connect(onClimbing)
+Humanoid.GettingUp:connect(onGettingUp)
+Humanoid.FreeFalling:connect(onFreeFall)
+Humanoid.FallingDown:connect(onFallingDown)
+Humanoid.Seated:connect(onSeated)
+Humanoid.PlatformStanding:connect(onPlatformStanding)
+Humanoid.Swimming:connect(onSwimming)
+
+if not FFlagUserAnimateRemoveEmoteChatHook then
+	---- setup emote chat hook
+	game:GetService("Players").LocalPlayer.Chatted:connect(function(msg)
+		local emote = ""
+		if msg == "/e dance" then
+			emote = dances[math.random(1, #dances)]
+		elseif (string.sub(msg, 1, 3) == "/e ") then
+			emote = string.sub(msg, 4)
+		elseif (string.sub(msg, 1, 7) == "/emote ") then
+			emote = string.sub(msg, 8)
+		end
+		
+		if (pose == "Standing" and emoteNames[emote] ~= nil) then
+			playAnimation(emote, 0.1, Humanoid)
+		end
+	end)
+end
+
+-- emote bindable hook
+script:WaitForChild("PlayEmote").OnInvoke = function(emote)
+	-- Only play emotes when idling
+	if pose ~= "Standing" then
+		return
+	end
+	if emoteNames[emote] ~= nil then
+		-- Default emotes
+		playAnimation(emote, EMOTE_TRANSITION_TIME, Humanoid)
+
+		return true, currentAnimTrack
+	end
+
+	-- Return false to indicate that the emote could not be played
+	return false
+end
+-- main program
+
+-- initialize to idle
+playAnimation("idle", 0.1, Humanoid)
+pose = "Standing"
+
+while Figure.Parent ~= nil do
+	local _, time = wait(0.1)
+	move(time)
+end
+
+
